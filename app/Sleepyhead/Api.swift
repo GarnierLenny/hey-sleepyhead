@@ -62,7 +62,7 @@ enum Api {
     #if targetEnvironment(simulator)
       return URL(string: "http://localhost:8787")!
     #else
-      return URL(string: "https://RAILWAY_DOMAIN")!
+      return URL(string: "https://api-production-f42bd717.up.railway.app")!
     #endif
   }
 

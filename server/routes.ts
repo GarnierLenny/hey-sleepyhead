@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { auth, ensureTables, json, partnerOf, sql, type Member } from "./db.ts";
 import { push } from "./apns.ts";
+import { privacy, support } from "./pages.ts";
 
 // The whole API. Every route but POST /pair needs `Authorization: Bearer <token>`.
 //   POST /pair {name, tz, code?}    no code: a new pair and its 6-letter code; a code: join it (two people at most).
@@ -171,6 +172,8 @@ const getReply = authed("clip", async (req, me) => {
 
 export const routes: Record<string, Handler> = {
   "GET /": async () => json({ ok: true }),
+  "GET /privacy": privacy,
+  "GET /support": support,
   "POST /pair": pair,
   "GET /me": getMe,
   "PUT /me": putMe,
