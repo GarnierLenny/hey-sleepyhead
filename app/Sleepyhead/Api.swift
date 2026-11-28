@@ -1,0 +1,111 @@
+import Foundation
+
+/// Minutes after midnight, in that person's own time zone. Never wraps midnight.
+struct Window: Codable, Equatable {
+  var start: Int
+  var end: Int
+}
+
+struct Person: Codable {
+  var name: String
+  var tz: String
+  var window: Window
+  var timeZone: TimeZone { TimeZone(identifier: tz) ?? .current }
+}
+
+struct AlarmRef: Codable, Equatable {
+  var id: String
+  var fireAt: Date
+}
+
+struct ReplyRef: Codable, Equatable {
+  var id: String
+  var alarmId: String
+  var created: Date
+}
+
+/// GET /me
+struct PairState: Codable {
+  var me: Person
+  var partner: Person?
+  var code: String?
+  var incoming: AlarmRef?
+  var sent: AlarmRef?
+  var reply: ReplyRef?
+}
+
+struct Joined: Codable {
+  var memberId: String
+  var token: String
+  var code: String
+}
+
+struct ApiError: LocalizedError {
+  var code: String
+  var errorDescription: String? {
+    switch code {
+    case "no_such_code": "No one has that code. Check it with your person."
+    case "pair_full": "That code already has two people."
+    case "outside_window": "That minute is outside their wake window."
+    case "bad_time": "Pick a time at least a minute from now."
+    case "no_partner": "Your person hasn't joined yet."
+    case "offline": "No connection. Try again."
+    default: "Something went wrong (\(code)). Try again."
+    }
+  }
+}
+
+enum Api {
+  /// Simulator: the local server (~/Self/sleepyhead/server on 8787). Device: Railway. A device can be pointed elsewhere with the launch argument `-apiBase <url>`.
+  static var base: URL {
+    if let custom = UserDefaults.standard.string(forKey: "apiBase"), let url = URL(string: custom) { return url }
+    #if targetEnvironment(simulator)
+      return URL(string: "http://localhost:8787")!
+    #else
+      return URL(string: "https://RAILWAY_DOMAIN")!
+    #endif
+  }
+
+  static let decoder: JSONDecoder = {
+    let d = JSONDecoder()
+    d.dateDecodingStrategy = .custom { decoder in
+      let s = try decoder.singleValueContainer().decode(String.self)
+      if let date = try? Date(s, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)) { return date }
+      return try Date(s, strategy: .iso8601)
+    }
+    return d
+  }()
+
+  static func request(
+    _ method: String, _ path: String, token: String?, json: [String: Any]? = nil,
+    body: Data? = nil, contentType: String? = nil
+  ) async throws -> Data {
+    var req = URLRequest(url: base.appending(path: path))
+    req.httpMethod = method
+    if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
+    if let json {
+      req.httpBody = try JSONSerialization.data(withJSONObject: json)
+      req.setValue("application/json", forHTTPHeaderField: "content-type")
+    } else if let body {
+      req.httpBody = body
+      req.setValue(contentType, forHTTPHeaderField: "content-type")
+    }
+    let data: Data, response: URLResponse
+    do { (data, response) = try await URLSession.shared.data(for: req) } catch { throw ApiError(code: "offline") }
+    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    guard (200..<300).contains(status) else {
+      let code = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["code"] as? String
+      throw ApiError(code: code ?? "http_\(status)")
+    }
+    return data
+  }
+
+  static func decode<T: Decodable>(_ data: Data) throws -> T { try decoder.decode(T.self, from: data) }
+}
+
+extension URL {
+  /// Adds query items to a path built with `appending(path:)`.
+  func query(_ items: [String: String]) -> URL {
+    appending(queryItems: items.map { URLQueryItem(name: $0.key, value: $0.value) })
+  }
+}

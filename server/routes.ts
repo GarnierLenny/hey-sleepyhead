@@ -1,0 +1,182 @@
+import { randomInt, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { auth, ensureTables, json, partnerOf, sql, type Member } from "./db.ts";
+import { push } from "./apns.ts";
+
+// The whole API. Every route but POST /pair needs `Authorization: Bearer <token>`.
+//   POST /pair {name, tz, code?}    no code: a new pair and its 6-letter code; a code: join it (two people at most).
+//                                   DEMO42 is for Apple's reviewers: "Sam" has already set your alarm 2 minutes out.
+//   GET /me                         everything the app shows, including the next alarm set for me (the phone needs
+//                                   its time to schedule it; the app keeps it a surprise).
+//   PUT /me {name?, tz?, winStart?, winEnd?, pushToken?, pushEnv?}
+//   DELETE /me                      unpair and erase both people and everything they sent (Apple requires it).
+//   POST /alarm?fireAt=<ISO>        body: the voice (.caf). Sets my partner's next alarm, inside their window.
+//   GET /alarm?id=                  the voice, for the two of them.
+//   POST /reply?alarmId=            body: the reply clip (.mp4). Goes to whoever recorded that alarm.
+//   GET /reply?id=                  the clip, for the two of them.
+
+type Handler = (req: Request) => Promise<Response>;
+
+const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // no I or O, they read as 1 and 0
+const DEMO = "DEMO42";
+const MAX_AUDIO = 1_500_000, MAX_VIDEO = 10_000_000;
+const demoVoice = readFileSync(new URL("./demo.caf", import.meta.url)); // Sam's voice: macOS `say`, Samantha
+
+const cleanName = (n: unknown) =>
+  typeof n === "string" ? n.replace(/[^\p{L}\p{N} .'-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 24) || null : null;
+function validTz(tz: unknown): tz is string {
+  if (typeof tz !== "string") return false;
+  try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; }
+}
+function minuteIn(tz: string, d: Date) {
+  const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .format(d).split(":").map(Number);
+  return h * 60 + m;
+}
+const param = (req: Request, name: string) => new URL(req.url).searchParams.get(name) ?? "";
+
+/** Wraps a route that needs a member; database errors become a 502 with the route's name in the log. */
+const authed = (name: string, fn: (req: Request, me: Member) => Promise<Response>): Handler => async (req) => {
+  const me = await auth(req).catch((e) => { console.error(`${name}: auth failed`, e); return null; });
+  if (!me) return json({ code: "unauthorized" }, 401);
+  try { return await fn(req, me); } catch (e) { console.error(`${name} failed`, e); return json({ code: "failed" }, 502); }
+};
+
+async function pair(req: Request) {
+  const b = await req.json().catch(() => ({}));
+  const name = cleanName(b.name), tz = b.tz;
+  const code = typeof b.code === "string" ? b.code.trim().toUpperCase() : null;
+  if (!name || !validTz(tz) || (code !== null && !/^[A-Z0-9]{6}$/.test(code))) return json({ code: "bad_request" }, 400);
+  try {
+    await ensureTables();
+    const me = { id: randomUUID(), token: randomUUID() };
+
+    if (code === DEMO) {
+      const pairId = randomUUID(), sam = randomUUID();
+      await sql`insert into pairs (id, code, demo) values (${pairId}, ${"D" + randomUUID().slice(0, 8)}, true)`;
+      await sql`insert into members (id, pair_id, token, name, tz) values (${sam}, ${pairId}, ${randomUUID()}, 'Sam', 'Europe/Paris')`;
+      await sql`insert into members (id, pair_id, token, name, tz) values (${me.id}, ${pairId}, ${me.token}, ${name}, ${tz})`;
+      await sql`insert into alarms (id, pair_id, from_member, to_member, fire_at)
+        values (${randomUUID()}, ${pairId}, ${sam}, ${me.id}, now() + interval '2 minutes')`; // no audio: Sam's sample
+      return json({ memberId: me.id, token: me.token, code: DEMO });
+    }
+
+    if (code) {
+      const [p] = await sql`select p.id, count(m.id)::int as n from pairs p left join members m on m.pair_id = p.id
+        where p.code = ${code} group by p.id`;
+      if (!p) return json({ code: "no_such_code" }, 404);
+      if (p.n >= 2) return json({ code: "pair_full" }, 409);
+      await sql`insert into members (id, pair_id, token, name, tz) values (${me.id}, ${p.id}, ${me.token}, ${name}, ${tz})`;
+      return json({ memberId: me.id, token: me.token, code });
+    }
+
+    for (let tries = 0; tries < 5; tries++) {
+      const fresh = Array.from({ length: 6 }, () => LETTERS[randomInt(LETTERS.length)]).join("");
+      const pairId = randomUUID();
+      const [made] = await sql`insert into pairs (id, code) values (${pairId}, ${fresh}) on conflict (code) do nothing returning id`;
+      if (!made) continue;
+      await sql`insert into members (id, pair_id, token, name, tz) values (${me.id}, ${pairId}, ${me.token}, ${name}, ${tz})`;
+      return json({ memberId: me.id, token: me.token, code: fresh });
+    }
+    return json({ code: "failed" }, 502);
+  } catch (e) {
+    console.error("pair failed", e);
+    return json({ code: "failed" }, 502);
+  }
+}
+
+const window = (m: Member) => ({ start: m.win_start, end: m.win_end });
+
+const getMe = authed("me", async (_req, me) => {
+  const partner = await partnerOf(me);
+  const [p] = await sql`select code, demo from pairs where id = ${me.pair_id}`;
+  const [incoming] = await sql`select id, fire_at as "fireAt" from alarms
+    where to_member = ${me.id} and fire_at > now() - interval '30 minutes' order by created desc limit 1`;
+  const [sent] = await sql`select id, fire_at as "fireAt" from alarms
+    where from_member = ${me.id} and fire_at > now() - interval '12 hours' order by created desc limit 1`;
+  const [reply] = await sql`select id, alarm_id as "alarmId", created from replies
+    where to_member = ${me.id} order by created desc limit 1`;
+  return json({
+    me: { id: me.id, name: me.name, tz: me.tz, window: window(me) },
+    partner: partner ? { name: partner.name, tz: partner.tz, window: window(partner) } : null,
+    code: p && !p.demo ? p.code : null,
+    incoming: incoming ?? null, sent: sent ?? null, reply: reply ?? null,
+  });
+});
+
+const putMe = authed("update", async (req, me) => {
+  const b = await req.json().catch(() => ({}));
+  const minute = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 1440 ? (v as number) : null);
+  const start = b.winStart === undefined ? me.win_start : minute(b.winStart);
+  const end = b.winEnd === undefined ? me.win_end : minute(b.winEnd);
+  // The window can't wrap midnight and lasts 0 to 3 hours.
+  if (start === null || end === null || end < start || end - start > 180) return json({ code: "bad_window" }, 400);
+  const name = cleanName(b.name) ?? me.name;
+  const tz = validTz(b.tz) ? b.tz : me.tz;
+  const pushToken = typeof b.pushToken === "string" && /^[0-9a-f]{64,200}$/i.test(b.pushToken) ? b.pushToken : me.push_token;
+  const pushEnv = b.pushEnv === "sandbox" || b.pushEnv === "production" ? b.pushEnv : me.push_env;
+  await sql`update members set name = ${name}, tz = ${tz}, win_start = ${start}, win_end = ${end},
+    push_token = ${pushToken}, push_env = ${pushEnv} where id = ${me.id}`;
+  return json({ ok: true });
+});
+
+const deleteMe = authed("delete", async (_req, me) => {
+  await sql`delete from pairs where id = ${me.pair_id}`; // cascades to members, alarms, replies
+  return json({ ok: true });
+});
+
+const sendAlarm = authed("alarm", async (req, me) => {
+  const fireAt = new Date(param(req, "fireAt"));
+  const audio = Buffer.from(await req.arrayBuffer());
+  if (isNaN(+fireAt) || audio.length < 1000 || audio.length > MAX_AUDIO) return json({ code: "bad_request" }, 400);
+  const lead = +fireAt - Date.now();
+  if (lead < 60_000 || lead > 36 * 3600_000) return json({ code: "bad_time" }, 400);
+  const partner = await partnerOf(me);
+  if (!partner) return json({ code: "no_partner" }, 409);
+  const at = minuteIn(partner.tz, fireAt);
+  if (at < partner.win_start || at > partner.win_end) return json({ code: "outside_window" }, 400);
+  const id = randomUUID();
+  await sql`delete from alarms where from_member = ${me.id} and fire_at > now()`; // one pending alarm per sender
+  await sql`insert into alarms (id, pair_id, from_member, to_member, fire_at, audio)
+    values (${id}, ${me.pair_id}, ${me.id}, ${partner.id}, ${fireAt}, ${audio})`;
+  await push(partner.push_token, partner.push_env, `${me.name} recorded your next alarm 🤫`, { kind: "alarm", id });
+  return json({ id, fireAt });
+});
+
+const getAlarm = authed("voice", async (req, me) => {
+  const [a] = await sql`select audio from alarms where id = ${param(req, "id")} and (to_member = ${me.id} or from_member = ${me.id})`;
+  if (!a) return json({ code: "not_found" }, 404);
+  return new Response(a.audio ?? demoVoice, { headers: { "content-type": "audio/x-caf" } });
+});
+
+const sendReply = authed("reply", async (req, me) => {
+  const video = Buffer.from(await req.arrayBuffer());
+  if (video.length < 1000 || video.length > MAX_VIDEO) return json({ code: "bad_request" }, 400);
+  const alarmId = param(req, "alarmId");
+  const [a] = await sql`select from_member from alarms where id = ${alarmId} and to_member = ${me.id}`;
+  if (!a) return json({ code: "not_found" }, 404);
+  const id = randomUUID();
+  await sql`insert into replies (id, pair_id, alarm_id, from_member, to_member, video)
+    values (${id}, ${me.pair_id}, ${alarmId}, ${me.id}, ${a.from_member}, ${video})`;
+  const [to] = await sql`select push_token, push_env from members where id = ${a.from_member}`;
+  await push(to?.push_token ?? null, to?.push_env ?? null, `${me.name} is up. Watch their reply`, { kind: "reply", id });
+  return json({ id });
+});
+
+const getReply = authed("clip", async (req, me) => {
+  const [r] = await sql`select video from replies where id = ${param(req, "id")} and (to_member = ${me.id} or from_member = ${me.id})`;
+  if (!r) return json({ code: "not_found" }, 404);
+  return new Response(r.video, { headers: { "content-type": "video/mp4" } });
+});
+
+export const routes: Record<string, Handler> = {
+  "GET /": async () => json({ ok: true }),
+  "POST /pair": pair,
+  "GET /me": getMe,
+  "PUT /me": putMe,
+  "DELETE /me": deleteMe,
+  "POST /alarm": sendAlarm,
+  "GET /alarm": getAlarm,
+  "POST /reply": sendReply,
+  "GET /reply": getReply,
+};
