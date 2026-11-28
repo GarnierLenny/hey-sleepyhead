@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home, in the dark</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500..700&amp;display=swap">
+<style>
+body{margin:0;background:#0E0B17}
+a{color:#B9A6FF}a:hover{color:#D5C9FF}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0E0B17; color: #EDE9F7; font-family: -apple-system, 'SF Pro Text', system-ui, sans-serif; padding: 58px 20px 28px; display: flex; flex-direction: column;">
+  <div style="display: flex; align-items: center; justify-content: space-between; height: 44px;">
+    <div style="font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 23px; letter-spacing: -0.01em; color: #B9A6FF;">hey sleepyhead</div>
+    <button aria-label="Settings" style="width: 44px; height: 44px; border-radius: 22px; border: 0; background: #1D1830; display: flex; align-items: center; justify-content: center; padding: 0;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#EDE9F7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
+    </button>
+  </div>
+
+  <h1 style="margin: 28px 0 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 50px; line-height: 0.98; letter-spacing: -0.015em;">Wake Maya up.</h1>
+  <p style="margin: 12px 0 0; font-size: 16px; line-height: 1.4; color: #A9A2C2;">Maya wakes between <span style="color: #EDE9F7; font-weight: 600;">7:00 and 7:30</span> their time. That's 2:30 to 3:00 a.m. for you.</p>
+
+  <div style="margin-top: 22px; border-radius: 26px; background: #1D1830; padding: 16px 18px 18px;">
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+      <div aria-hidden="true" style="display: flex; align-items: center; gap: 4px; height: 44px; filter: blur(5px); opacity: 0.8;">
+        <sc-for list="{{bars}}" as="b" hint-placeholder-count="22"><div style="width: 5px; border-radius: 3px; background: #8B6BFF; height: {{b.h}}px;"></div></sc-for>
+      </div>
+      <div style="display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 15px; background: #2E2747; font-size: 13px; font-weight: 700; color: #B9A6FF; flex-shrink: 0;">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#B9A6FF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
+        Sealed
+      </div>
+    </div>
+    <h2 style="margin: 12px 0 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em;">Maya set your alarm.</h2>
+    <p style="margin: 4px 0 0; font-size: 14px; line-height: 1.35; color: #A9A2C2;">It rings between 6:00 and 6:30. What Maya says, and when, you find out then.</p>
+  </div>
+
+  <div style="flex-grow: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;">
+    <button aria-label="Record Maya's alarm" style="width: 100px; height: 100px; border-radius: 50px; border: 0; padding: 0; background: radial-gradient(circle at 34% 26%, rgba(255,255,255,0.9) 0 5%, rgba(255,255,255,0) 17%), radial-gradient(circle at 50% 62%, #A48CFF 0%, #8B6BFF 55%, #5B2FD6 100%); box-shadow: 0 0 0 1px rgba(185,166,255,0.35), 0 14px 34px rgba(139,107,255,0.32), inset 0 -10px 18px rgba(46,14,130,0.4), inset 0 6px 14px rgba(255,255,255,0.3); display: flex; align-items: center; justify-content: center;">
+      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#0E0B17" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v3"></path></svg>
+    </button>
+    <div style="font-size: 16px; font-weight: 600;">Record Maya's alarm</div>
+  </div>
+
+  <a href="YourTurn.dc.html" style="display: flex; align-items: center; gap: 14px; text-decoration: none; padding: 10px; margin: 0 -4px; border-radius: 22px; border: 1px solid #2E2747;">
+    <div style="position: relative; width: 72px; height: 96px; border-radius: 14px; overflow: hidden; background: linear-gradient(160deg, #6E6158, #2E2824); flex-shrink: 0;">
+      <svg viewBox="0 0 200 260" width="72" height="94" fill="none" stroke="#ffffff" stroke-opacity="0.85" stroke-width="6" stroke-linecap="round" aria-hidden="true"><path d="M40 112 C46 52 154 48 162 108"></path><path d="M60 70 C72 58 80 64 86 54 M104 52 C112 62 124 58 132 66"></path><ellipse cx="101" cy="140" rx="62" ry="74"></ellipse><path d="M70 136 q12 11 24 0 M108 136 q12 11 24 0"></path><ellipse cx="101" cy="178" rx="7" ry="9"></ellipse></svg>
+      <div style="position: absolute; left: 5px; top: 5px; width: 24px; height: 30px; border-radius: 6px; background: #0E0B17; display: flex; align-items: center; justify-content: center; gap: 2px;">
+        <div style="width: 2px; height: 9px; background: #B9A6FF; border-radius: 1px;"></div><div style="width: 2px; height: 16px; background: #B9A6FF; border-radius: 1px;"></div><div style="width: 2px; height: 7px; background: #B9A6FF; border-radius: 1px;"></div>
+      </div>
+    </div>
+    <div style="flex-grow: 1; min-width: 0;">
+      <div style="font-size: 16px; font-weight: 600; color: #EDE9F7;">Maya woke up to you.</div>
+      <div style="margin-top: 3px; font-size: 14px; color: #A9A2C2;">This morning, 7:04 Maya's time</div>
+    </div>
+    <div style="width: 44px; height: 44px; border-radius: 22px; background: #1D1830; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="#B9A6FF" role="img" aria-label="Watch Maya's reply"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5z"></path></svg>
+    </div>
+  </a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const heights = [12, 22, 34, 18, 40, 28, 14, 36, 44, 24, 16, 38, 30, 12, 22, 34, 20, 10, 26, 40, 18, 12];
+    return { bars: heights.map((h) => ({ h })) };
+  }
+}
+</script>
+</body>
+</html>

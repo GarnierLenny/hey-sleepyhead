@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reply · filming</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500..700&amp;display=swap">
+<style>
+body{margin:0;background:#FFF6EC}
+a{color:#6A31E1}a:hover{color:#4E1DB8}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #FFF6EC; color: #17132A; font-family: -apple-system, 'SF Pro Text', system-ui, sans-serif; padding: 58px 20px 30px; display: flex; flex-direction: column;">
+  <div style="display: flex; align-items: center; justify-content: space-between; height: 44px;">
+    <button aria-label="Close" style="width: 44px; height: 44px; border-radius: 22px; border: 0; background: #ffffff; display: flex; align-items: center; justify-content: center; padding: 0;">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#17132A" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+    </button>
+    <div style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 18px; background: #ffffff; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums;">
+      <span style="width: 9px; height: 9px; border-radius: 50%; background: #FF3B30;"></span>0:04 <span style="color: #625C7A; font-weight: 600;">of 0:20</span>
+    </div>
+    <div style="width: 44px;"></div>
+  </div>
+
+  <h1 style="margin: 12px 0 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 30px; line-height: 1.05; letter-spacing: -0.01em;">Say good morning to Maya.</h1>
+
+  <div style="position: relative; margin-top: 16px; flex-grow: 1; min-height: 0; border-radius: 30px; overflow: hidden; background: linear-gradient(170deg, #A39486 0%, #6E6158 45%, #2E2824 100%);">
+    <svg viewBox="0 0 200 260" width="340" height="442" fill="none" stroke="#ffffff" stroke-opacity="0.85" stroke-width="3.2" stroke-linecap="round" aria-hidden="true" style="position: absolute; left: 5px; top: 44px;"><path d="M40 112 C46 52 154 48 162 108"></path><path d="M60 70 C72 58 80 64 86 54 M104 52 C112 62 124 58 132 66 M90 48 C94 40 100 42 104 36"></path><ellipse cx="101" cy="140" rx="62" ry="74"></ellipse><path d="M70 136 q12 11 24 0 M108 136 q12 11 24 0"></path><ellipse cx="101" cy="180" rx="9" ry="11"></ellipse><path d="M0 255 C40 226 160 226 200 255"></path></svg>
+    <div style="position: absolute; left: 12px; top: 12px; width: 112px; height: 146px; border-radius: 20px; background: #ffffff; box-shadow: 0 10px 26px rgba(14,11,23,0.35); box-sizing: border-box; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; color: #17132A;">
+      <div style="display: flex; align-items: center; gap: 3px; height: 54px;" aria-hidden="true">
+        <sc-for list="{{bars}}" as="b" hint-placeholder-count="13"><div style="width: 4px; border-radius: 2px; background: {{b.c}}; height: {{b.h}}px;"></div></sc-for>
+      </div>
+      <div>
+        <div style="font-size: 14px; font-weight: 700;">Maya</div>
+        <div style="font-size: 12px; color: #625C7A;">Playing, 0:04 of 0:12</div>
+      </div>
+    </div>
+  </div>
+
+  <div style="margin-top: 16px; display: flex; flex-direction: column; align-items: center; gap: 10px;">
+    <button aria-label="Stop filming" style="width: 88px; height: 88px; border-radius: 44px; border: 0; padding: 0; background: radial-gradient(circle at 34% 26%, rgba(255,255,255,0.95) 0 5%, rgba(255,255,255,0) 17%), radial-gradient(circle at 50% 62%, #8A6CFC 0%, #6A31E1 58%, #4E1DB8 100%); box-shadow: 0 14px 26px rgba(106,49,225,0.35), inset 0 -8px 16px rgba(46,14,130,0.35), inset 0 6px 12px rgba(255,255,255,0.35); display: flex; align-items: center; justify-content: center;">
+      <span style="width: 30px; height: 30px; border-radius: 8px; background: #FF3B30; box-shadow: 0 0 0 4px rgba(255,255,255,0.92);"></span>
+    </button>
+    <div style="font-size: 15px; font-weight: 600;">Tap to stop. You'll see it before it's sent.</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const heights = [10, 22, 36, 16, 46, 28, 14, 40, 24, 50, 18, 30, 12];
+    return { bars: heights.map((h, i) => ({ h, c: i < 5 ? '#6A31E1' : '#C9BDF3' })) };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Alarms, asked in context</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500..700&amp;display=swap">
+<style>
+body{margin:0;background:#fff}
+a{color:#6A31E1}a:hover{color:#4E1DB8}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #ffffff; color: #17132A; font-family: -apple-system, 'SF Pro Text', system-ui, sans-serif; padding: 58px 20px 24px; display: flex; flex-direction: column;">
+  <div style="display: flex; align-items: center; height: 44px;">
+    <button aria-label="Back" style="width: 44px; height: 44px; border-radius: 22px; border: 0; background: #F5F0FD; display: flex; align-items: center; justify-content: center; padding: 0;">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#17132A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
+    </button>
+  </div>
+
+  <div style="margin-top: 18px; border-radius: 30px; background: linear-gradient(170deg, #2A2346 0%, #0E0B17 100%); padding: 24px 18px 18px; color: #ffffff;">
+    <div style="text-align: center; font-size: 15px; font-weight: 600; color: #E5E5EA;">Tomorrow</div>
+    <div style="text-align: center; font-size: 60px; font-weight: 700; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums;">6:17</div>
+    <div style="margin-top: 20px; border-radius: 22px; background: rgba(60,58,70,0.9); padding: 14px;">
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <img src="/_blob/5c9494a92b03cddfb0953a5b34b45b8f" alt="" style="width: 34px; height: 34px; border-radius: 8px;">
+        <div style="flex-grow: 1;"><div style="font-size: 15px; font-weight: 700;">Their name says hey</div><div style="font-size: 13px; color: #C7C7CC;">Alarm</div></div>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#C7C7CC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Phone on silent"><path d="M13.7 4.3A6 6 0 0 0 6 10v3l-2 3h11"></path><path d="M18 10v3l2 3"></path><path d="M3 3l18 18"></path></svg>
+      </div>
+      <div style="margin-top: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;">
+        <div style="height: 40px; border-radius: 20px; background: #7C55F2; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700;">Reply</div>
+        <div style="height: 40px; border-radius: 20px; background: #48484A; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700;">Stop</div>
+      </div>
+    </div>
+  </div>
+
+  <h1 style="margin: 26px 0 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 34px; line-height: 1.04; letter-spacing: -0.015em;">So their voice can wake you, even on silent.</h1>
+  <p style="margin: 12px 0 0; font-size: 16px; line-height: 1.45; color: #625C7A;">iOS asks next. These are real alarms, like the Clock app's, and you can always stop them.</p>
+
+  <button style="margin-top: auto; height: 56px; border-radius: 28px; border: 0; background: #6A31E1; color: #ffffff; font-size: 17px; font-weight: 700; font-family: inherit; box-shadow: 0 8px 18px rgba(106,49,225,0.25);">Allow alarms</button>
+  <p style="margin: 14px 0 0; text-align: center; font-size: 14px; font-weight: 600; color: #17132A;">Without this, nothing rings. Not even your backup.</p>
+  <button style="height: 44px; border: 0; background: transparent; color: #625C7A; font-size: 15px; font-weight: 600; font-family: inherit;">Set it up later</button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

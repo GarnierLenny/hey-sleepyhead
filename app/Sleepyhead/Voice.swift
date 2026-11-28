@@ -8,6 +8,13 @@ import Observation
 final class VoiceRecorder {
   private(set) var isRecording = false
   private(set) var recorded: URL?
+  private(set) var elapsed: TimeInterval = 0
+  /// Length of the finished recording.
+  private(set) var duration: TimeInterval = 0
+  /// The recording ended with nothing usable.
+  private(set) var failed = false
+  /// The last few seconds of loudness, 0 to 1, for the live bars.
+  private(set) var levels: [CGFloat] = []
   private var recorder: AVAudioRecorder?
   private var player: AVAudioPlayer?
   private let raw = URL.temporaryDirectory.appending(path: "voice-raw.caf")
@@ -23,16 +30,37 @@ final class VoiceRecorder {
       AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
     ]
     let recorder = try AVAudioRecorder(url: raw, settings: settings)
-    recorder.record(forDuration: Self.maxSeconds - 1)
+    recorder.isMeteringEnabled = true
+    guard recorder.record(forDuration: Self.maxSeconds - 1) else { throw ApiError(code: "recording_failed") }
     self.recorder = recorder
     recorded = nil
+    failed = false
+    levels = []
+    elapsed = 0
     isRecording = true
+    Task {
+      while self.isRecording, let recorder = self.recorder {
+        guard recorder.isRecording else {  // reached the limit on its own, or the microphone gave nothing
+          do { try self.stop() } catch { self.failed = true }
+          break
+        }
+        recorder.updateMeters()
+        let power = recorder.averagePower(forChannel: 0)  // -160 (silence) to 0 dB
+        levels.append(CGFloat(max(0.06, min(1, (power + 50) / 50))))
+        if levels.count > 36 { levels.removeFirst() }
+        elapsed = recorder.currentTime
+        try? await Task.sleep(for: .milliseconds(90))
+      }
+    }
   }
 
   func stop() throws {
+    duration = max(elapsed, recorder?.currentTime ?? 0)
     recorder?.stop()
     recorder = nil
     isRecording = false
+    // Recording mutes haptics: back to plain playback for the listen-and-pick step.
+    try? AVAudioSession.sharedInstance().setCategory(.playback)
     recorded = try Self.loud(raw)
   }
 

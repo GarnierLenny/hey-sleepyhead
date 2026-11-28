@@ -4,3 +4,4 @@ xcuserdata/
 *.xcuserstate
 server/node_modules/
 server/.env
+.impeccable/review/

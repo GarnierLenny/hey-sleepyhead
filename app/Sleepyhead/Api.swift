@@ -44,7 +44,12 @@ struct ApiError: LocalizedError {
   var code: String
   var errorDescription: String? {
     switch code {
-    case "no_such_code": "No one has that code. Check it with your person."
+    case "no_such_code": "No one has that code. Check it against their message, then try again."
+    case "no_microphone": "The microphone is off for Hey Sleepyhead. Turn it on in Settings to record."
+    case "empty_recording": "That recording came out empty. Try again."
+    case "recording_failed": "The recording didn't start. Try again."
+    case "clip_too_big": "That clip is too long to send. Try a shorter one."
+    case "not_found": "That alarm is gone, so there's nothing to answer."
     case "pair_full": "That code already has two people."
     case "outside_window": "That minute is outside their wake window."
     case "bad_time": "Pick a time at least a minute from now."

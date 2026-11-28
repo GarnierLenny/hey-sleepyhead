@@ -1,0 +1,352 @@
+import AVFoundation
+import SwiftUI
+import UIKit
+
+// The morning reply, in three steps: ready, filming, watch it then send. Then the ending.
+
+/// Plays a clip on a loop, with no controls.
+struct LoopingClip: UIViewRepresentable {
+  let url: URL
+  var muted = false
+
+  func makeUIView(context: Context) -> PlayerView {
+    let view = PlayerView()
+    view.play(url, muted: muted)
+    return view
+  }
+
+  func updateUIView(_ view: PlayerView, context: Context) {}
+
+  static func dismantleUIView(_ view: PlayerView, coordinator: ()) { view.stop() }
+
+  final class PlayerView: UIView {
+    override static var layerClass: AnyClass { AVPlayerLayer.self }
+    private let player = AVQueuePlayer()
+    private var looper: AVPlayerLooper?
+
+    func play(_ url: URL, muted: Bool) {
+      guard let layer = layer as? AVPlayerLayer else { return }
+      layer.player = player
+      layer.videoGravity = .resizeAspectFill
+      looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+      player.isMuted = muted
+      player.play()
+    }
+
+    func stop() {
+      player.pause()
+      looper = nil
+    }
+  }
+}
+
+struct ReplyView: View {
+  let model: AppModel
+  @State private var camera = ReplyCamera()
+  @State private var sending = false
+  @State private var sent: URL?
+  @State private var problem: String?
+  @State private var brightnessBefore: CGFloat?
+  @Environment(\.dismiss) private var dismiss
+
+  private var name: String { model.state?.partner?.name ?? "them" }
+  private var voice: URL? {
+    UserDefaults.standard.string(forKey: Keys.lastVoice).map { Scheduler.sounds.appending(path: $0) }
+  }
+
+  var body: some View {
+    ZStack {
+      if let sent {
+        SentView(clip: sent, name: name) { close() }.transition(.step)
+      } else {
+        // Warm white in both themes: at full brightness this surround is the light for your face.
+        cameraScreen.environment(\.colorScheme, .light).transition(.step)
+      }
+    }
+    .animation(.settle, value: sent)
+    .sensoryFeedback(.success, trigger: sent) { _, new in new != nil }
+    .task { await camera.prepare() }
+    .onAppear { light(true) }
+    .onDisappear {
+      camera.shutDown()
+      light(false)
+    }
+  }
+
+  private func close() {
+    camera.shutDown()
+    light(false)
+    dismiss()
+  }
+
+  /// Turns the screen up while filming, and puts it back after.
+  private func light(_ on: Bool) {
+    let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    guard let screen = scene?.screen else { return }
+    if on {
+      if brightnessBefore == nil { brightnessBefore = screen.brightness }
+      screen.brightness = 1
+    } else if let before = brightnessBefore {
+      screen.brightness = before
+      brightnessBefore = nil
+    }
+  }
+
+  private var cameraScreen: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack {
+        CircleIcon(symbol: "xmark", label: "Close without sending", fill: .white) { close() }
+        Spacer()
+        status
+        Spacer()
+        Color.clear.frame(width: 44, height: 44)
+      }
+      Display(title, size: 30).contentTransition(.opacity).padding(.top, 10)
+      preview.padding(.top, 14)
+      controls.padding(.top, 14)
+    }
+    .animation(.settle, value: camera.phase)
+    .padding(.horizontal, 20)
+    .padding(.top, 8)
+    .padding(.bottom, 16)
+    .background(Palette.warm)
+  }
+
+  private var title: String {
+    switch camera.phase {
+    case .done: "Send it to \(name)?"
+    case .failed: "Can't film right now."
+    default: "Say good morning to \(name)."
+    }
+  }
+
+  @ViewBuilder private var status: some View {
+    switch camera.phase {
+    case .idle:
+      Text("Up to \(Int(ReplyCamera.maxSeconds)) seconds").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.secondary)
+    case .recording:
+      TimelineView(.periodic(from: .now, by: 0.5)) { context in
+        let seconds = Int(context.date.timeIntervalSince(camera.startedAt ?? context.date))
+        HStack(spacing: 8) {
+          LiveDot(size: 9)
+          Text(String(format: "0:%02d", min(seconds, Int(ReplyCamera.maxSeconds)))).font(.subheadline.weight(.bold)).monospacedDigit()
+          Text("of 0:\(Int(ReplyCamera.maxSeconds))").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.secondary)
+        }
+        .foregroundStyle(Palette.ink)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 36)
+        .background(.white, in: Capsule())
+      }
+    case .done:
+      Text("Playing on a loop").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.secondary)
+    case .failed:
+      EmptyView()
+    }
+  }
+
+  private var preview: some View {
+    ZStack(alignment: .topLeading) {
+      switch camera.phase {
+      case .done(let movie):
+        LoopingClip(url: movie)
+      default:
+        if camera.hasCamera { CameraPreview(session: camera.session) } else { CameraStandIn() }
+      }
+      switch camera.phase {
+      case .idle, .recording:
+        // One card for both: its bars light up when the voice starts.
+        let playing = camera.phase == .recording
+        VoiceCard(name: name, caption: playing ? "Playing" : "Plays when you start", played: playing ? nil : 0).padding(12)
+      default: EmptyView()
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .clipShape(RoundedRectangle(cornerRadius: 30))
+  }
+
+  @ViewBuilder private var controls: some View {
+    switch camera.phase {
+    case .idle, .recording:
+      // One ball for both: the camera turns into the stop square under your thumb.
+      let filming = camera.phase == .recording
+      VStack(spacing: 10) {
+        Button {
+          if filming { camera.stop() } else { camera.record(playing: voice) }
+        } label: {
+          Ball(size: 88, symbol: "video.fill", stop: filming)
+        }
+        .buttonStyle(Pressable(scale: 0.93, bouncy: true))
+        .accessibilityLabel(filming ? "Stop filming" : "Start filming your reply")
+        Text(filming ? "Tap to stop. You'll see it before it's sent." : "Tap to film. Nothing records until you do.")
+          .font(.subheadline.weight(.semibold))
+          .foregroundStyle(Palette.ink)
+          .contentTransition(.opacity)
+      }
+      .frame(maxWidth: .infinity)
+    case .done(let movie):
+      VStack(spacing: 12) {
+        if let problem {
+          ErrorLine("\(problem) Your clip is still here.")
+        } else {
+          Text("Only \(name) sees it. Nothing is posted unless you post it.")
+            .font(.subheadline)
+            .foregroundStyle(Palette.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+        }
+        HStack(spacing: 10) {
+          Button {
+            problem = nil
+            camera.retake()
+          } label: {
+            Text("Retake")
+              .font(.headline)
+              .foregroundStyle(Palette.ink)
+              .frame(minWidth: 104, minHeight: 56)
+              .background(.white, in: Capsule())
+          }
+          .buttonStyle(Pressable())
+          .disabled(sending)
+          Button(sending ? "Sending…" : problem == nil ? "Send to \(name)" : "Send again") { send(movie) }
+            .buttonStyle(PillStyle())
+            .disabled(sending)
+        }
+      }
+    case .failed(let message):
+      VStack(spacing: 12) {
+        ErrorLine(message)
+        if camera.permissionDenied {
+          Button("Open Settings") { AppModel.openSettings() }.buttonStyle(PillStyle())
+        } else {
+          Button("Try again") { camera.retake() }.buttonStyle(PillStyle())
+        }
+      }
+    }
+  }
+
+  private func send(_ movie: URL) {
+    sending = true
+    problem = nil
+    Task {
+      do {
+        let clip = try await ReplyCamera.export(movie)
+        try await model.sendReply(clip: clip)
+        // The camera is done: letting go of the microphone lets the "sent" tap be felt.
+        camera.shutDown()
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        light(false)
+        sent = clip
+      } catch {
+        problem = error.localizedDescription
+      }
+      sending = false
+    }
+  }
+}
+
+// MARK: The ending: done first, posting second
+
+struct SentView: View {
+  let clip: URL
+  let name: String
+  let done: () -> Void
+  @State private var saved = false
+
+  var body: some View {
+    Screen {
+      HStack(spacing: 12) {
+        CheckBadge(size: 40).accessibilityHidden(true)
+        Display("Sent to \(name).", size: 34)
+      }
+      .padding(.top, 20)
+      Lead("Now go be awake.").padding(.top, 8)
+
+      LoopingClip(url: clip, muted: true)
+        .aspectRatio(9 / 16, contentMode: .fit)
+        .frame(maxHeight: 400)
+        .clipShape(RoundedRectangle(cornerRadius: 26))
+        .frame(maxWidth: .infinity)
+        .padding(.top, 18)
+        .accessibilityLabel("Your reply")
+
+      HStack(spacing: 10) {
+        Button {
+          UISaveVideoAtPathToSavedPhotosAlbum(clip.path, nil, nil, nil)
+          withAnimation(.settle) { saved = true }
+        } label: {
+          Label(saved ? "Saved" : "Save", systemImage: saved ? "checkmark" : "arrow.down.to.line")
+            .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(PillStyle(prominent: false))
+        .sensoryFeedback(.success, trigger: saved)
+        ShareLink(item: clip) { Label("Post", systemImage: "square.and.arrow.up") }
+          .buttonStyle(PillStyle(prominent: false))
+      }
+      .padding(.top, 16)
+    } footer: {
+      Button("Done", action: done).buttonStyle(PillStyle())
+    }
+  }
+}
+
+// MARK: Their reply to you, then your turn
+
+struct ClipView: View {
+  let url: URL
+  let partner: Person
+  let repliedAt: Date?
+  /// Closes the clip and opens the recorder.
+  let recordNow: () -> Void
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    let name = partner.name
+    Screen {
+      HStack {
+        CircleIcon(symbol: "xmark", label: "Close") { dismiss() }
+        Spacer()
+        ShareLink(item: url) {
+          Image(systemName: "square.and.arrow.up")
+            .font(.system(size: 16, weight: .bold))
+            .foregroundStyle(Palette.ink)
+            .frame(width: 44, height: 44)
+            .background(Palette.lavender, in: Circle())
+        }
+        .accessibilityLabel("Save or share this clip")
+      }
+      LoopingClip(url: url)
+        .frame(height: 340)
+        .frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: 26))
+        .padding(.top, 12)
+        .accessibilityLabel("\(name)'s reply")
+      Display("\(name) woke up to you.", size: 30).padding(.top, 16)
+      if let repliedAt {
+        Lead(
+          Clock.sameClock(as: partner.timeZone)
+            ? "At \(Clock.time(repliedAt))." : "At \(Clock.time(repliedAt, in: partner.timeZone)), \(name)'s time."
+        )
+        .padding(.top, 6)
+      }
+
+      HStack(spacing: 16) {
+        Button(action: recordNow) { Ball(size: 72) }
+          .buttonStyle(Pressable(scale: 0.93, bouncy: true))
+          .accessibilityLabel("Record \(name)'s alarm for tomorrow")
+        VStack(alignment: .leading, spacing: 4) {
+          Text("Your turn.").font(.system(.title2, design: .rounded, weight: .semibold)).foregroundStyle(Palette.ink)
+          Text("Wake \(name) up tomorrow. \(name) will never see it coming.")
+            .font(.subheadline)
+            .foregroundStyle(Palette.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      .padding(18)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 26))
+      .padding(.top, 22)
+    } footer: {
+      Button("Not now") { dismiss() }.buttonStyle(QuietStyle(muted: true))
+    }
+  }
+}

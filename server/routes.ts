@@ -68,6 +68,8 @@ async function pair(req: Request) {
       if (!p) return json({ code: "no_such_code" }, 404);
       if (p.n >= 2) return json({ code: "pair_full" }, 409);
       await sql`insert into members (id, pair_id, token, name, tz) values (${me.id}, ${p.id}, ${me.token}, ${name}, ${tz})`;
+      const [starter] = await sql`select push_token, push_env from members where pair_id = ${p.id} and id <> ${me.id}`;
+      await push(starter?.push_token ?? null, starter?.push_env ?? null, `${name} joined. Your mornings are theirs now.`, { kind: "joined" });
       return json({ memberId: me.id, token: me.token, code });
     }
 

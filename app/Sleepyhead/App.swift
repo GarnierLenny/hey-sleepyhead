@@ -32,31 +32,51 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
 struct ReplyTarget: Identifiable { let id: String }
 
+/// Picks the screen from where the person is in the journey.
 struct RootView: View {
   private let model = AppModel.shared
   @Environment(\.scenePhase) private var scenePhase
 
+  private enum Route { case onboarding, loading, wakeTime, alarms, invite, waiting, home }
+  private var route: Route {
+    guard model.token != nil else { return .onboarding }
+    guard let state = model.state else { return .loading }
+    switch model.setup {
+    case .wakeTime: return .wakeTime
+    case .alarms: return .alarms
+    case .invite: return .invite
+    case .done: return state.partner == nil ? .waiting : .home
+    }
+  }
+
   var body: some View {
-    Group {
-      if model.token == nil {
-        OnboardingView(model: model)
-      } else if let state = model.state {
-        if state.partner == nil {
-          WaitingView(model: model, code: state.code ?? "")
-        } else {
-          HomeView(model: model)
-        }
-      } else {
+    let code = model.state?.code ?? ""
+    ZStack {
+      switch route {
+      case .onboarding: OnboardingView(model: model).transition(.step)
+      case .wakeTime: WakeTimeView(model: model).transition(.step)
+      case .alarms: AllowAlarmsView(model: model).transition(.step)
+      case .invite: InviteView(model: model, code: code).transition(.step)
+      case .waiting: WaitingView(model: model, code: code).transition(.step)
+      case .home: HomeView(model: model).transition(.step)
+      case .loading:
         VStack(spacing: 16) {
           ProgressView()
           if let error = model.error {
-            Text(error).foregroundStyle(.secondary)
-            Button("Try again") { Task { await model.refresh() } }
+            Text(error).multilineTextAlignment(.center).foregroundStyle(Palette.secondary)
+            Button("Try again") { Task { await model.refresh() } }.buttonStyle(SmallPillStyle())
           }
         }
+        .padding(24)
+        .transition(.opacity)
       }
     }
-    .tint(.orange)
+    .animation(.settle, value: route)
+    // The pair is on: the one moment of setup worth feeling.
+    .sensoryFeedback(trigger: route) { old, new in new == .home && old != .loading ? .success : nil }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Palette.ground)
+    .tint(Palette.violet)
     .fullScreenCover(
       item: Binding(get: { model.replying.map(ReplyTarget.init) }, set: { model.replying = $0?.id })
     ) { _ in
@@ -68,7 +88,10 @@ struct RootView: View {
         UserDefaults.standard.removeObject(forKey: Keys.pendingReply)
         model.replying = pending
       }
-      Task { await model.refresh() }
+      Task {
+        await model.checkPermissions()
+        await model.refresh()
+      }
     }
   }
 }

@@ -8,6 +8,10 @@ import SwiftUI
 final class ReplyCamera: NSObject {
   enum Phase: Equatable { case idle, recording, done(URL), failed(String) }
   private(set) var phase = Phase.idle
+  /// When filming started, for the "0:04 of 0:20" counter.
+  private(set) var startedAt: Date?
+  /// The camera or microphone was refused: the fix is in Settings, not a retry.
+  private(set) var permissionDenied = false
   let session = AVCaptureSession()
   private let output = AVCaptureMovieFileOutput()
   private var player: AVAudioPlayer?
@@ -18,43 +22,54 @@ final class ReplyCamera: NSObject {
 
   func prepare() async {
     guard !configured else { return }
-    guard await AVCaptureDevice.requestAccess(for: .video), await AVAudioApplication.requestRecordPermission(),
-      let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front),
-      let mic = AVCaptureDevice.default(for: .audio)
-    else {
-      phase = .failed("Allow the camera and microphone in Settings to reply.")
-      return
-    }
-    do {
-      // Our own audio session, so the voice can play from the speaker while the mic records.
-      session.automaticallyConfiguresApplicationAudioSession = false
-      let audio = AVAudioSession.sharedInstance()
-      try audio.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker])
-      try audio.setActive(true)
-
-      session.beginConfiguration()
-      session.sessionPreset = .hd1280x720  // sharp enough to post, a few MB for 20 s
-      session.addInput(try AVCaptureDeviceInput(device: camera))
-      session.addInput(try AVCaptureDeviceInput(device: mic))
-      if session.canAddOutput(output) { session.addOutput(output) }
-      output.maxRecordedDuration = CMTime(seconds: Self.maxSeconds, preferredTimescale: 600)
-      if let connection = output.connection(with: .video) {
-        connection.videoRotationAngle = 90
-        connection.isVideoMirrored = true
+    #if targetEnvironment(simulator)
+      return  // no camera here: the screen shows a stand-in so the layout can still be checked
+    #else
+      guard await AVCaptureDevice.requestAccess(for: .video), await AVAudioApplication.requestRecordPermission() else {
+        permissionDenied = true
+        phase = .failed("The camera or microphone is off for Hey Sleepyhead. Turn them on in Settings to reply.")
+        return
       }
-      session.commitConfiguration()
-      configured = true
-      // ponytail: startRunning blocks for a moment on the main thread; move it off if the screen ever stutters.
-      session.startRunning()
-    } catch {
-      phase = .failed(error.localizedDescription)
-    }
+      guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front),
+        let mic = AVCaptureDevice.default(for: .audio)
+      else {
+        phase = .failed("This device has no front camera.")
+        return
+      }
+      do {
+        // Our own audio session, so the voice can play from the speaker while the mic records.
+        session.automaticallyConfiguresApplicationAudioSession = false
+        let audio = AVAudioSession.sharedInstance()
+        try audio.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker])
+        try audio.setActive(true)
+
+        session.beginConfiguration()
+        session.sessionPreset = .hd1280x720  // sharp enough to post, a few MB for 20 s
+        session.addInput(try AVCaptureDeviceInput(device: camera))
+        session.addInput(try AVCaptureDeviceInput(device: mic))
+        if session.canAddOutput(output) { session.addOutput(output) }
+        output.maxRecordedDuration = CMTime(seconds: Self.maxSeconds, preferredTimescale: 600)
+        if let connection = output.connection(with: .video) {
+          connection.videoRotationAngle = 90
+          connection.isVideoMirrored = true
+        }
+        session.commitConfiguration()
+        configured = true
+        // ponytail: startRunning blocks for a moment on the main thread; move it off if the screen ever stutters.
+        session.startRunning()
+      } catch {
+        phase = .failed(error.localizedDescription)
+      }
+    #endif
   }
 
   func record(playing voice: URL?) {
-    let file = URL.temporaryDirectory.appending(path: "reply-\(UUID().uuidString.prefix(8)).mov")
-    output.startRecording(to: file, recordingDelegate: self)
+    startedAt = .now
     phase = .recording
+    #if !targetEnvironment(simulator)
+      let file = URL.temporaryDirectory.appending(path: "reply-\(UUID().uuidString.prefix(8)).mov")
+      output.startRecording(to: file, recordingDelegate: self)
+    #endif
     if let voice {
       player = try? AVAudioPlayer(contentsOf: voice)
       player?.volume = 1
@@ -64,10 +79,18 @@ final class ReplyCamera: NSObject {
 
   func stop() {
     player?.stop()
-    output.stopRecording()
+    startedAt = nil
+    #if targetEnvironment(simulator)
+      phase = .idle
+    #else
+      output.stopRecording()
+    #endif
   }
 
-  func retake() { phase = .idle }
+  func retake() {
+    startedAt = nil
+    phase = .idle
+  }
 
   func shutDown() {
     player?.stop()
@@ -96,6 +119,7 @@ extension ReplyCamera: AVCaptureFileOutputRecordingDelegate {
     let finished = error == nil || (error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool == true
     Task { @MainActor in
       self.player?.stop()
+      self.startedAt = nil
       self.phase = finished ? .done(url) : .failed(error?.localizedDescription ?? "Recording failed.")
     }
   }

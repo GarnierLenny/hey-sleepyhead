@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Record, in the dark</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500..700&amp;display=swap">
+<style>
+body{margin:0;background:#0E0B17}
+a{color:#B9A6FF}a:hover{color:#D5C9FF}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0E0B17; color: #EDE9F7; font-family: -apple-system, 'SF Pro Text', system-ui, sans-serif; padding: 58px 20px 30px; display: flex; flex-direction: column;">
+  <div style="display: flex; align-items: center; justify-content: space-between; height: 44px;">
+    <button aria-label="Cancel" style="width: 44px; height: 44px; border-radius: 22px; border: 0; background: #1D1830; display: flex; align-items: center; justify-content: center; padding: 0;">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#EDE9F7" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+    </button>
+    <div style="font-size: 17px; font-weight: 700;">Maya's alarm</div>
+    <div style="width: 44px;"></div>
+  </div>
+
+  <div style="flex-grow: 1; display: flex; flex-direction: column; justify-content: center;">
+    <div style="display: flex; align-items: center; gap: 10px;">
+      <span style="width: 10px; height: 10px; border-radius: 50%; background: #FF453A;"></span>
+      <span style="font-size: 15px; font-weight: 600; color: #FF7A72;">Recording</span>
+    </div>
+    <div style="margin-top: 6px; display: flex; align-items: baseline; gap: 12px;">
+      <span style="font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 104px; line-height: 0.9; letter-spacing: -0.02em; font-variant-numeric: tabular-nums;">0:07</span>
+      <span style="font-size: 17px; color: #A9A2C2;">of 0:30</span>
+    </div>
+    <div aria-hidden="true" style="margin-top: 30px; height: 72px; display: flex; align-items: center; gap: 4px;">
+      <sc-for list="{{bars}}" as="b" hint-placeholder-count="40"><div style="width: 4px; border-radius: 2px; background: {{b.c}}; height: {{b.h}}px;"></div></sc-for>
+    </div>
+    <p style="margin: 26px 0 0; font-size: 16px; line-height: 1.45; color: #A9A2C2;">Say something that gets Maya out of bed. It plays loud.</p>
+  </div>
+
+  <div style="display: flex; flex-direction: column; align-items: center; gap: 12px;">
+    <button aria-label="Stop recording" style="width: 100px; height: 100px; border-radius: 50px; border: 0; padding: 0; background: radial-gradient(circle at 34% 26%, rgba(255,255,255,0.9) 0 5%, rgba(255,255,255,0) 17%), radial-gradient(circle at 50% 62%, #A48CFF 0%, #8B6BFF 55%, #5B2FD6 100%); box-shadow: 0 0 0 1px rgba(185,166,255,0.35), 0 14px 34px rgba(139,107,255,0.32), inset 0 -10px 18px rgba(46,14,130,0.4), inset 0 6px 14px rgba(255,255,255,0.3); display: flex; align-items: center; justify-content: center;">
+      <span style="width: 32px; height: 32px; border-radius: 9px; background: #FF453A; box-shadow: 0 0 0 4px rgba(14,11,23,0.85);"></span>
+    </button>
+    <div style="font-size: 16px; font-weight: 600;">Tap to stop</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const heights = [8, 14, 22, 30, 18, 40, 52, 34, 20, 44, 58, 36, 24, 12, 28, 46, 60, 38, 26, 16, 32, 50, 42, 22, 10, 18, 36, 54, 30, 20, 14, 8, 6, 6, 6, 6, 6, 6, 6, 6];
+    return { bars: heights.map((h, i) => ({ h, c: i < 32 ? '#8B6BFF' : '#2E2747' })) };
+  }
+}
+</script>
+</body>
+</html>

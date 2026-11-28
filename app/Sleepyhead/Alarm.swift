@@ -14,6 +14,11 @@ nonisolated enum Keys {
   /// The last voice received: the backup alarm plays it, and a reply to the backup answers it.
   static let lastVoice = "lastVoice"
   static let lastVoiceAlarm = "lastVoiceAlarm"
+  /// When that voice was set to ring (seconds since 1970): the morning after, Home offers it again.
+  static let lastVoiceAt = "lastVoiceAt"
+  static let partnerName = "partnerName"
+  /// The alarm the last reply answered.
+  static let repliedAlarm = "repliedAlarm"
   static let scheduledKey = "scheduledKey"
 }
 
@@ -75,10 +80,12 @@ enum Scheduler {
 
   /// Called after every refresh: downloads the incoming voice if needed and sets the right alarm.
   static func sync(state: PairState, token: String) async {
-    guard await authorize() else { return }
+    // Never prompts: alarms are asked for in their own onboarding step, with the reason.
+    guard AlarmManager.shared.authorizationState == .authorized else { return }
     let defaults = UserDefaults.standard
     defaults.set(try? JSONEncoder().encode(state.me.window), forKey: Keys.window)
     defaults.set(state.me.tz, forKey: Keys.timeZone)
+    defaults.set(state.partner?.name, forKey: Keys.partnerName)
 
     if let incoming = state.incoming, incoming.fireAt > .now.addingTimeInterval(5), let id = UUID(uuidString: incoming.id) {
       let name = "voice-\(incoming.id.prefix(8)).caf"
@@ -96,6 +103,7 @@ enum Scheduler {
       }
       defaults.set(name, forKey: Keys.lastVoice)
       defaults.set(incoming.id, forKey: Keys.lastVoiceAlarm)
+      defaults.set(incoming.fireAt.timeIntervalSince1970, forKey: Keys.lastVoiceAt)
       await apply(Plan(key: "voice:\(incoming.id)", date: incoming.fireAt, sound: name, alarmID: id))
     } else {
       await apply(backupPlan())
@@ -138,13 +146,16 @@ enum Scheduler {
   }
 
   private static func schedule(_ plan: Plan) async throws {
+    // The one line the app owns on the lock screen is spent on the person, not the brand.
+    let name = plan.sound == nil ? nil : UserDefaults.standard.string(forKey: Keys.partnerName)
+    let title = name.map { LocalizedStringResource(String.LocalizationValue("\($0) says hey")) } ?? "Hey sleepyhead"
     let alert = AlarmPresentation.Alert(
-      title: "Hey sleepyhead",
+      title: title,
       stopButton: AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.fill"),
       secondaryButton: AlarmButton(text: "Reply", textColor: .white, systemImageName: "video.fill"),
       secondaryButtonBehavior: .custom
     )
-    let attributes = AlarmAttributes<SleepyMetadata>(presentation: AlarmPresentation(alert: alert), tintColor: .orange)
+    let attributes = AlarmAttributes<SleepyMetadata>(presentation: AlarmPresentation(alert: alert), tintColor: Palette.ringTint)
     let sound: AlertConfiguration.AlertSound = plan.sound.map { .named($0) } ?? .default
     let configuration = AlarmManager.AlarmConfiguration<SleepyMetadata>.alarm(
       schedule: .fixed(plan.date),
@@ -153,6 +164,11 @@ enum Scheduler {
       secondaryIntent: ReplyIntent(alarmID: plan.alarmID.uuidString),
       sound: sound
     )
-    _ = try await AlarmManager.shared.schedule(id: plan.alarmID, configuration: configuration)
+    #if targetEnvironment(simulator)
+      // The simulator's SpringBoard crashes in its tone player when an AlarmKit alarm rings. Alarms ring on a phone.
+      _ = configuration
+    #else
+      _ = try await AlarmManager.shared.schedule(id: plan.alarmID, configuration: configuration)
+    #endif
   }
 }

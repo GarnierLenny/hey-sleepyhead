@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Brand: icon, wordmark, colours</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500..700&amp;display=swap">
+<style>
+body{margin:0;background:#FAF8FF}
+a{color:#6A31E1}a:hover{color:#4E1DB8}
+</style>
+</helmet>
+<div style="width: 1280px; height: 640px; box-sizing: border-box; background: #FAF8FF; color: #17132A; font-family: -apple-system, 'SF Pro Text', system-ui, sans-serif; padding: 56px 64px; display: flex; gap: 64px;">
+  <div style="display: flex; flex-direction: column; gap: 18px; width: 300px;">
+    <img src="/_blob/5c9494a92b03cddfb0953a5b34b45b8f" alt="The Hey Sleepyhead icon: an inflated, glossy &quot;hey!&quot; in a blue-to-violet gradient on lavender white" style="width: 300px; height: 300px; border-radius: 67px; box-shadow: 0 18px 40px rgba(106,49,225,0.18), 0 2px 6px rgba(23,19,42,0.08);">
+    <h2 style="margin: 6px 0 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 26px; letter-spacing: -0.01em;">The icon</h2>
+    <p style="margin: 0; font-size: 15px; line-height: 1.45; color: #625C7A;">The first word they say to you, inflated and loud. Made in ChatGPT, colours sampled from it.</p>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 16px; width: 240px;">
+    <div style="border-radius: 28px; padding: 22px; background: linear-gradient(160deg, #DCD3F7, #F3EFFD); display: flex; gap: 18px; align-items: flex-start;">
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 6px;"><img src="/_blob/5c9494a92b03cddfb0953a5b34b45b8f" alt="" style="width: 62px; height: 62px; border-radius: 14px;"><span style="font-size: 11px; color: #17132A;">Sleepyhead</span></div>
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 6px;"><div style="width: 62px; height: 62px; border-radius: 14px; background: #34C759;"></div><span style="font-size: 11px; color: #17132A;">Messages</span></div>
+    </div>
+    <div style="border-radius: 28px; padding: 22px; background: linear-gradient(160deg, #1B1630, #2C2550); display: flex; gap: 18px; align-items: flex-start;">
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 6px;"><img src="/_blob/5c9494a92b03cddfb0953a5b34b45b8f" alt="" style="width: 62px; height: 62px; border-radius: 14px;"><span style="font-size: 11px; color: #ffffff;">Sleepyhead</span></div>
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 6px;"><div style="width: 62px; height: 62px; border-radius: 14px; background: #FF9500;"></div><span style="font-size: 11px; color: #ffffff;">Clock</span></div>
+    </div>
+    <p style="margin: 0; font-size: 14px; line-height: 1.45; color: #625C7A;">On a light and a dark home screen. Its name under the icon is "Sleepyhead".</p>
+  </div>
+
+  <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 26px;">
+    <div>
+      <div style="font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 52px; letter-spacing: -0.015em; line-height: 1; color: #6A31E1;">hey sleepyhead</div>
+      <p style="margin: 10px 0 0; font-size: 14px; color: #625C7A;">Wordmark and every title: Fredoka, rounded like the icon's letters. Everything you read: SF Pro.</p>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;">
+      <sc-for list="{{swatches}}" as="s" hint-placeholder-count="6">
+        <div style="border-radius: 18px; border: 1px solid #E7DFFB; background: #ffffff; overflow: hidden;">
+          <div style="height: 64px; background: {{s.hex}}; border-bottom: 1px solid #EFEAFB;"></div>
+          <div style="padding: 10px 12px;">
+            <div style="font-size: 14px; font-weight: 700;">{{s.name}}</div>
+            <div style="font-size: 12px; color: #625C7A; font-variant-numeric: tabular-nums;">{{s.hex}} · {{s.role}}</div>
+          </div>
+        </div>
+      </sc-for>
+    </div>
+    <p style="margin: 0; font-size: 14px; line-height: 1.45; color: #625C7A;">At night the app follows the phone into dark mode: near-black violet ground, a lighter violet accent, the same red.</p>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":640}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      swatches: [
+        { name: 'Ground', hex: '#FFFFFF', role: 'screens' },
+        { name: 'Lavender', hex: '#F5F0FD', role: 'fills, cards' },
+        { name: 'Ink', hex: '#17132A', role: 'text' },
+        { name: 'Violet', hex: '#6A31E1', role: 'the one accent' },
+        { name: 'Blue', hex: '#6184FB', role: 'brand moments' },
+        { name: 'Live red', hex: '#FF3B30', role: 'recording, ringing' },
+      ],
+    };
+  }
+}
+</script>
+</body>
+</html>

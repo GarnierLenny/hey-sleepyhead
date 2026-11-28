@@ -1,3 +1,4 @@
+import AVFoundation
 import AlarmKit
 import Foundation
 import Observation
@@ -9,15 +10,101 @@ import os
 final class AppModel {
   static let shared = AppModel()
   private let log = Logger(subsystem: "com.lennygarnier.sleepy", category: "model")
+  private let defaults = UserDefaults.standard
 
   // ponytail: the token sits in UserDefaults; move it to the Keychain if the app ever holds anything sensitive.
   private(set) var token: String? = UserDefaults.standard.string(forKey: "token")
   var state: PairState?
   var error: String?
-  /// The alarm to answer, set when the alarm's Reply button opens the app.
+  /// Set when the alarm's Reply button (or Home's) opens the reply camera.
   var replying: String?
 
-  var isPaired: Bool { state?.partner != nil }
+  // MARK: First run
+
+  /// Steps after pairing. Whoever starts the pair: wake time, alarms, invite. Whoever joins: wake time, then
+  /// straight to recording; their alarm permission comes after their first recording.
+  enum SetupStep: String { case wakeTime, alarms, invite, done }
+  // An app set up before these steps existed has no stored step: it is done.
+  private(set) var setup = SetupStep(rawValue: UserDefaults.standard.string(forKey: "setupStep") ?? "") ?? .done
+  private(set) var startedThePair = UserDefaults.standard.object(forKey: "startedThePair") as? Bool ?? true
+  private(set) var hasSentOnce = UserDefaults.standard.bool(forKey: "hasSentOnce")
+
+  func advance(to step: SetupStep) {
+    setup = step
+    defaults.set(step.rawValue, forKey: "setupStep")
+  }
+
+  func finishWakeTime() {
+    // A joiner goes straight to recording, unless an alarm is already waiting for them (the DEMO42 pair).
+    advance(to: startedThePair || state?.incoming != nil ? .alarms : .done)
+  }
+
+  func finishAlarms() {
+    advance(to: startedThePair && state?.partner == nil ? .invite : .done)
+  }
+
+  // MARK: Permissions, re-read whenever the app comes forward
+
+  private(set) var alarms = AlarmManager.shared.authorizationState
+  private(set) var camera = AVCaptureDevice.authorizationStatus(for: .video)
+  private(set) var notifications = UNAuthorizationStatus.notDetermined
+
+  func checkPermissions() async {
+    alarms = AlarmManager.shared.authorizationState
+    camera = AVCaptureDevice.authorizationStatus(for: .video)
+    notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    if notifications == .authorized { UIApplication.shared.registerForRemoteNotifications() }
+  }
+
+  func askAlarms() async {
+    _ = await Scheduler.authorize()
+    await checkPermissions()
+    await refresh()  // schedules the alarm now that it's allowed
+  }
+
+  /// Camera and microphone, asked the evening before the first reply so 6 a.m. has no pop-up.
+  func askCamera() async {
+    if await AVCaptureDevice.requestAccess(for: .video) { _ = await AVAudioApplication.requestRecordPermission() }
+    await checkPermissions()
+  }
+
+  func askNotifications() async {
+    _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+    await checkPermissions()
+  }
+
+  static func openSettings() {
+    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+  }
+
+  // MARK: What this phone remembers
+
+  /// The voice that rang this morning, kept so Home can replay it and offer the reply after a Stop.
+  struct Morning: Equatable {
+    var alarmID: String
+    var rangAt: Date
+    var voice: URL
+  }
+  private(set) var morning: Morning?
+  private(set) var hasReplied = false
+  private(set) var hasLastVoice = false
+  private(set) var replyThumbnail: UIImage?
+  private var thumbnailFor: String?
+
+  private func reloadLocal() {
+    let id = defaults.string(forKey: Keys.lastVoiceAlarm)
+    let name = defaults.string(forKey: Keys.lastVoice)
+    hasLastVoice = name != nil
+    hasReplied = id != nil && defaults.string(forKey: Keys.repliedAlarm) == id
+    let rangAt = Date(timeIntervalSince1970: defaults.double(forKey: Keys.lastVoiceAt))
+    if let id, let name, rangAt < .now, Date.now.timeIntervalSince(rangAt) < 12 * 3600 {
+      morning = Morning(alarmID: id, rangAt: rangAt, voice: Scheduler.sounds.appending(path: name))
+    } else {
+      morning = nil
+    }
+  }
+
+  // MARK: The pair
 
   func pair(name: String, code: String?) async {
     var body: [String: Any] = ["name": name, "tz": TimeZone.current.identifier]
@@ -25,10 +112,12 @@ final class AppModel {
     do {
       let joined: Joined = try Api.decode(try await Api.request("POST", "pair", token: nil, json: body))
       token = joined.token
-      UserDefaults.standard.set(joined.token, forKey: "token")
+      defaults.set(joined.token, forKey: "token")
+      startedThePair = code == nil
+      defaults.set(startedThePair, forKey: "startedThePair")
       error = nil
+      advance(to: .wakeTime)
       await refresh()
-      await askForNotifications()
     } catch {
       self.error = error.localizedDescription
     }
@@ -47,6 +136,7 @@ final class AppModel {
       log.error("refresh failed: \(error.localizedDescription, privacy: .public)")
       self.error = error.localizedDescription
     }
+    reloadLocal()
   }
 
   func setWindow(_ window: Window) async {
@@ -64,24 +154,28 @@ final class AppModel {
   /// Sends the recorded voice as the partner's next alarm.
   func send(voice: URL, at fireAt: Date) async throws {
     guard let token else { return }
-    let audio = try Data(contentsOf: voice)
     var req = URLRequest(url: Api.base.appending(path: "alarm").query(["fireAt": fireAt.formatted(.iso8601)]))
     req.httpMethod = "POST"
-    req.httpBody = audio
+    req.httpBody = try Data(contentsOf: voice)
     req.setValue("audio/x-caf", forHTTPHeaderField: "content-type")
     req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
     try await upload(req)
+    hasSentOnce = true
+    defaults.set(true, forKey: "hasSentOnce")
     await refresh()
   }
 
-  func sendReply(clip: URL, to alarmID: String) async throws {
-    guard let token else { return }
+  /// Sends the reply clip to whoever recorded the voice that last rang here.
+  func sendReply(clip: URL) async throws {
+    guard let token, let alarmID = defaults.string(forKey: Keys.lastVoiceAlarm) else { throw ApiError(code: "not_found") }
     var req = URLRequest(url: Api.base.appending(path: "reply").query(["alarmId": alarmID]))
     req.httpMethod = "POST"
     req.httpBody = try Data(contentsOf: clip)
     req.setValue("video/mp4", forHTTPHeaderField: "content-type")
     req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
     try await upload(req)
+    defaults.set(alarmID, forKey: Keys.repliedAlarm)
+    reloadLocal()
   }
 
   func downloadReply(_ reply: ReplyRef) async throws -> URL {
@@ -95,6 +189,25 @@ final class AppModel {
     return file
   }
 
+  /// Their face for Home: the first frame of their latest reply.
+  func loadReplyThumbnail() async {
+    guard let reply = state?.reply else {
+      replyThumbnail = nil
+      thumbnailFor = nil
+      return
+    }
+    guard thumbnailFor != reply.id else { return }
+    thumbnailFor = reply.id
+    replyThumbnail = nil
+    guard let file = try? await downloadReply(reply) else { return }
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: 400, height: 400)
+    if let frame = try? await generator.image(at: CMTime(seconds: 0.5, preferredTimescale: 600)).image {
+      replyThumbnail = UIImage(cgImage: frame)
+    }
+  }
+
   func unpair() async {
     if let token { _ = try? await Api.request("DELETE", "me", token: token) }
     forget()
@@ -102,17 +215,26 @@ final class AppModel {
 
   private func forget() {
     for alarm in (try? AlarmManager.shared.alarms) ?? [] { try? AlarmManager.shared.cancel(id: alarm.id) }
-    let defaults = UserDefaults.standard
-    for key in ["token", Keys.window, Keys.timeZone, Keys.lastVoice, Keys.lastVoiceAlarm, Keys.scheduledKey] {
+    for key in [
+      "token", "setupStep", "startedThePair", "hasSentOnce", Keys.window, Keys.timeZone, Keys.lastVoice, Keys.lastVoiceAlarm,
+      Keys.lastVoiceAt, Keys.partnerName, Keys.repliedAlarm, Keys.scheduledKey,
+    ] {
       defaults.removeObject(forKey: key)
     }
     try? FileManager.default.removeItem(at: Scheduler.sounds)
     token = nil
     state = nil
+    hasSentOnce = false
+    startedThePair = true
+    setup = .done
+    replyThumbnail = nil
+    thumbnailFor = nil
+    reloadLocal()
   }
 
   private func upload(_ req: URLRequest) async throws {
-    let (data, response) = try await URLSession.shared.data(for: req)
+    let data: Data, response: URLResponse
+    do { (data, response) = try await URLSession.shared.data(for: req) } catch { throw ApiError(code: "offline") }
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(status) else {
       let code = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["code"] as? String
@@ -121,11 +243,6 @@ final class AppModel {
   }
 
   // MARK: Push
-
-  func askForNotifications() async {
-    let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
-    if granted { UIApplication.shared.registerForRemoteNotifications() }
-  }
 
   func savePushToken(_ data: Data) async {
     guard let token else { return }
