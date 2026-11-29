@@ -17,22 +17,6 @@ struct Person: Codable {
   var days: [Window?] { schedule?.count == 7 ? schedule! : Array(repeating: window, count: 7) }
   /// Their next morning that hasn't ended yet, in their time zone.
   var nextMorning: Clock.Morning? { Clock.nextMorning(days, in: timeZone) }
-
-  /// "2:31 a.m. there · asleep 😴": their clock, and a guess at what they're doing from their mornings.
-  func presence(at now: Date = .now) -> String {
-    let minute = Clock.minuteOfDay(now, in: timeZone)
-    let today = days[Clock.weekday(of: now, in: timeZone)]
-    let wakes = today?.start ?? 8 * 60
-    let state: String
-    if let today, minute >= today.start, minute <= today.end + 15 {
-      state = "waking up ⏰"
-    } else if minute < wakes || minute >= 23 * 60 {
-      state = "asleep 😴"
-    } else {
-      state = "awake ☀️"
-    }
-    return "\(Clock.time(now, in: timeZone)) there · \(state)"
-  }
 }
 
 struct AlarmRef: Codable, Equatable {

@@ -182,7 +182,6 @@ struct HomeView: View {
           }
           Words("🤫")
         }
-        Note(presence(partner, ringsAt: sent.fireAt))
       }
     } else if let next = partner.nextMorning {
       VStack(alignment: .leading, spacing: 0) {
@@ -206,8 +205,6 @@ struct HomeView: View {
           Button("or send a saved one · \(saved.all.count)") { path.append(.them) }
             .buttonStyle(QuietStyle(muted: true))
             .frame(maxWidth: .infinity)
-        } else {
-          Note(presence(partner, ringsAt: nil)).frame(maxWidth: .infinity, alignment: .center)
         }
       }
     } else {
@@ -216,16 +213,6 @@ struct HomeView: View {
         Words("has every morning off for now.")
       }
     }
-  }
-
-  /// "Rings at 6:25 their time, 1:55 for you. It's 18:42 for Sam, awake ☀️"
-  private func presence(_ partner: Person, ringsAt: Date?) -> String {
-    let now = "It's \(partner.presence().replacingOccurrences(of: " there · ", with: " for \(partner.name), "))"
-    guard let ringsAt else { return now }
-    let rings =
-      Clock.sameClock(as: partner.timeZone)
-      ? "Rings at \(Clock.time(ringsAt))." : "Rings at \(Clock.time(ringsAt, in: partner.timeZone)) their time, \(Clock.time(ringsAt)) for you."
-    return "\(rings) \(now)"
   }
 
   /// How long a voice file lasts, for its chip.
@@ -334,15 +321,6 @@ struct Moment<Content: View>: View {
       VStack(alignment: .leading, spacing: 0) { content }.padding(.top, 8)
     }
     .transition(.step)
-  }
-}
-
-/// A small line under the sentence, aligned with it.
-struct Note: View {
-  let text: String
-  init(_ text: String) { self.text = text }
-  var body: some View {
-    Text(text).font(.footnote).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 14)
   }
 }
 
