@@ -508,8 +508,8 @@ struct MorningWash: View {
   var body: some View {
     LinearGradient(
       stops: [
-        .init(color: Color(light: 0xF4F1FE, dark: 0x231A40), location: 0),
-        .init(color: Color(light: 0xF4F1FE, dark: 0x231A40), location: 0.35),
+        .init(color: Color(light: 0xEAE3FD, dark: 0x231A40), location: 0),
+        .init(color: Color(light: 0xEAE3FD, dark: 0x231A40), location: 0.35),
         .init(color: Palette.ground, location: 1),
       ],
       startPoint: .top, endPoint: .bottom
