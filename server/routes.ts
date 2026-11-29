@@ -14,6 +14,8 @@ import { cleanSay } from "./say.ts";
 //                                   schedule: Monday to Sunday, each {start, end} in minutes or null for a day off.
 //                                   winStart/winEnd (older apps) set the same window on every day.
 //   DELETE /me                      unpair and erase both people and everything they sent (Apple requires it).
+//   POST /demo                      demo pairs only: Sam's alarm, again, 2 minutes from now (the app calls it once
+//                                   alarms are allowed, so a reviewer never misses it).
 //   POST /alarm?fireAt=<ISO>&say=   body: the voice (.caf). Sets my partner's next alarm, inside that day's window. `say`
 //                                   is optional: a sentence they must type before the alarm stops coming back (40
 //                                   characters and 3 emojis at most).
@@ -131,6 +133,7 @@ const getMe = authed("me", async (_req, me) => {
     me: { id: me.id, ...person(me) },
     partner: partner ? person(partner) : null,
     code: p && !p.demo ? p.code : null,
+    demo: Boolean(p?.demo),
     incoming: incoming ?? null, sent: sent ?? null, reply: reply ?? null,
   });
 });
@@ -198,6 +201,16 @@ const done = authed("done", async (req, me) => {
   return json({ ok: true });
 });
 
+const demo = authed("demo", async (_req, me) => {
+  const [p] = await sql`select demo from pairs where id = ${me.pair_id}`;
+  const sam = await partnerOf(me);
+  if (!p?.demo || !sam) return json({ code: "not_demo" }, 409);
+  await sql`delete from alarms where to_member = ${me.id} and fire_at > now() - interval '30 minutes'`;
+  await sql`insert into alarms (id, pair_id, from_member, to_member, fire_at, say)
+    values (${randomUUID()}, ${me.pair_id}, ${sam.id}, ${me.id}, now() + interval '2 minutes', ${DEMO_SAY})`;
+  return json({ ok: true });
+});
+
 const getAlarm = authed("voice", async (req, me) => {
   const [a] = await sql`select audio from alarms where id = ${param(req, "id")} and (to_member = ${me.id} or from_member = ${me.id})`;
   if (!a) return json({ code: "not_found" }, 404);
@@ -243,6 +256,7 @@ export const routes: Record<string, Handler> = {
   "POST /alarm": sendAlarm,
   "GET /alarm": getAlarm,
   "POST /done": done,
+  "POST /demo": demo,
   "POST /reply": sendReply,
   "GET /reply": getReply,
   "GET /replies": listReplies,

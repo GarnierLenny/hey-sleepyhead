@@ -57,8 +57,10 @@ final class AppModel {
   }
 
   func askAlarms() async {
-    _ = await Scheduler.authorize()
+    let allowed = await Scheduler.authorize()
     await checkPermissions()
+    // The demo pair: Sam's alarm starts its 2 minutes now, so a reviewer who took their time still hears it.
+    if allowed, state?.demo == true, let token { _ = try? await Api.request("POST", "demo", token: token) }
     await refresh()  // schedules the alarm now that it's allowed
   }
 

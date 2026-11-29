@@ -170,6 +170,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Hey Sleepyhead";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				CODE_SIGN_ENTITLEMENTS = Sleepyhead.entitlements;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Film your good-morning reply to the person who woke you.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record the voice that wakes up the person you love, and your reply.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save your morning clip to your photos.";
@@ -180,7 +182,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1;
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lennygarnier.sleepy;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -202,6 +204,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Hey Sleepyhead";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				CODE_SIGN_ENTITLEMENTS = Sleepyhead.entitlements;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Film your good-morning reply to the person who woke you.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record the voice that wakes up the person you love, and your reply.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save your morning clip to your photos.";
@@ -212,7 +216,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1;
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lennygarnier.sleepy;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;

@@ -49,6 +49,8 @@ struct PairState: Codable {
   var me: Person
   var partner: Person?
   var code: String?
+  /// The built-in demo pair (DEMO42) with Sam, for App Review.
+  var demo: Bool?
   var incoming: AlarmRef?
   var sent: AlarmRef?
   var reply: ReplyRef?
