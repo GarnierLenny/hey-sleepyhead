@@ -30,7 +30,7 @@ struct HomeView: View {
               HStack {
                 Wordmark()
                 Spacer()
-                CircleIcon(symbol: "gearshape", label: "Settings") { showSettings = true }
+                CircleIcon(symbol: "gearshape", label: "Settings", fill: Palette.ground) { showSettings = true }
               }
               PartnerRow(model: model, partner: partner, ring: sent(state) != nil).padding(.top, 20)
               moment(state, partner).padding(.top, 24)
@@ -47,6 +47,8 @@ struct HomeView: View {
           }
           .scrollBounceBehavior(.basedOnSize)
         }
+        // An early-morning sky behind the logo and them, gone before the first sentence.
+        .background(alignment: .top) { MorningWash().frame(height: 380).ignoresSafeArea(edges: .top) }
         .background(Palette.ground)
         .refreshable { await model.refresh() }
         .toolbar(.hidden, for: .navigationBar)

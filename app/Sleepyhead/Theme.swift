@@ -507,10 +507,24 @@ struct Avatar: View {
     }
     .frame(width: size, height: size)
     .clipShape(Circle())
-    .padding(ring ? 3 : 0)
-    .background(Palette.ground, in: Circle())
-    .padding(ring ? 3 : 0)
-    .background(ring ? Palette.violet : .clear, in: Circle())
+    .padding(ring ? 6 : 0)  // a see-through gap inside the ring, so it reads on any background
+    .overlay { if ring { Circle().strokeBorder(Palette.violet, lineWidth: 3) } }
+    .accessibilityHidden(true)
+  }
+}
+
+/// The icon's lavender at the top of Home, fading to the page: the logo sits on its own colour. At night, a faint
+/// violet glow fading into the dark.
+struct MorningWash: View {
+  var body: some View {
+    LinearGradient(
+      stops: [
+        .init(color: Color(light: 0xF4F1FE, dark: 0x231A40), location: 0),
+        .init(color: Color(light: 0xF4F1FE, dark: 0x231A40), location: 0.35),
+        .init(color: Palette.ground, location: 1),
+      ],
+      startPoint: .top, endPoint: .bottom
+    )
     .accessibilityHidden(true)
   }
 }
