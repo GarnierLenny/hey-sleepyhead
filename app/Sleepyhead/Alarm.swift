@@ -145,6 +145,11 @@ enum Scheduler {
     defaults.set(state.me.tz, forKey: Keys.timeZone)
     defaults.set(state.partner?.name, forKey: Keys.partnerName)
 
+    #if DEBUG
+      // A test alarm set from Settings is left alone until its last ring.
+      if defaults.double(forKey: debugUntilKey) > Date.now.timeIntervalSince1970 { return }
+    #endif
+
     // While an alarm is still coming back, its rings are left alone.
     if let gate = Gate.stored {
       if gate.isLive { return }
@@ -190,11 +195,52 @@ enum Scheduler {
 
   /// The sentence was typed: the alarm is over for good.
   static func gateDone() async {
+    #if DEBUG
+      UserDefaults.standard.removeObject(forKey: debugUntilKey)
+    #endif
     UserDefaults.standard.removeObject(forKey: Keys.gate)
     UserDefaults.standard.removeObject(forKey: Keys.scheduledKey)
     for alarm in (try? AlarmManager.shared.alarms) ?? [] { try? AlarmManager.shared.cancel(id: alarm.id) }
     await apply(backupPlan())
   }
+
+  #if DEBUG
+    static let debugUntilKey = "debugUntil"
+
+    /// Test lever, debug builds only: an alarm with a sentence that rings in `seconds`, then every minute (not
+    /// every three) until it's typed. It plays the last voice received, or the normal tone.
+    static func debugRing(in seconds: TimeInterval = 20, say: String = "I'm up, I promise") async -> Bool {
+      guard await authorize() else { return false }
+      let defaults = UserDefaults.standard
+      for alarm in (try? AlarmManager.shared.alarms) ?? [] { try? AlarmManager.shared.cancel(id: alarm.id) }
+      let first = Date.now.addingTimeInterval(seconds)
+      let comebacks = (1...Gate.times).map { first.addingTimeInterval(Double($0) * 60) }
+      let sound = defaults.string(forKey: Keys.lastVoice)
+      let id = UUID()
+      do {
+        try await schedule(Plan(key: "debug", date: first, sound: sound, alarmID: id, say: say))
+        for date in comebacks {
+          try await schedule(Plan(key: "debug", date: date, sound: sound, alarmID: UUID(), say: say), comeback: true)
+        }
+      } catch {
+        log.error("debug ring failed: \(error.localizedDescription, privacy: .public)")
+        return false
+      }
+      let gate = Gate(alarmID: id.uuidString.lowercased(), say: say, firstRing: first, comebacks: comebacks)
+      defaults.set(try? JSONEncoder().encode(gate), forKey: Keys.gate)
+      defaults.set("debug", forKey: Keys.scheduledKey)
+      defaults.set(gate.until.timeIntervalSince1970, forKey: debugUntilKey)
+      return true
+    }
+
+    /// Test lever: a sentence waiting to be typed, with no alarm behind it.
+    static func debugGate(say: String = "I'm up, I promise") {
+      let gate = Gate(
+        alarmID: UUID().uuidString.lowercased(), say: say, firstRing: .now.addingTimeInterval(-1),
+        comebacks: [.now.addingTimeInterval(900)])
+      UserDefaults.standard.set(try? JSONEncoder().encode(gate), forKey: Keys.gate)
+    }
+  #endif
 
   static func backupPlan() -> Plan? {
     let defaults = UserDefaults.standard

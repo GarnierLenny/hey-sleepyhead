@@ -468,6 +468,9 @@ struct SettingsSheet: View {
   @State private var latest = Clock.date(forMinute: 390)
   @State private var loaded = false
   @State private var confirmUnpair = false
+  #if DEBUG
+    @State private var debugNote: String?
+  #endif
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -495,6 +498,30 @@ struct SettingsSheet: View {
         } footer: {
           Text("Deletes both of you, every voice and every reply.")
         }
+        #if DEBUG
+          // ponytail: temporary test levers. They don't exist in the App Store build; delete once testing is done.
+          Section {
+            Button("Ring in 20 seconds, with a sentence") {
+              Task {
+                debugNote =
+                  await Scheduler.debugRing()
+                  ? "Set for \(Clock.time(.now.addingTimeInterval(20))). It rings in 20 seconds, then every minute until you type \"I'm up, I promise\". Lock the phone or stay here."
+                  : "Couldn't set it. Are alarms allowed?"
+              }
+            }
+            Button("Open the typing screen now") {
+              dismiss()
+              Task {
+                try? await Task.sleep(for: .milliseconds(600))  // let this sheet leave first
+                model.debugOpenTyping()
+              }
+            }
+          } header: {
+            Text("Debug")
+          } footer: {
+            Text(debugNote ?? "Only in builds installed from the Mac. Never in the App Store version.")
+          }
+        #endif
       }
       .navigationTitle("Settings")
       .navigationBarTitleDisplayMode(.inline)
