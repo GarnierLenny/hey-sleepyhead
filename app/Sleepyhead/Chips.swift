@@ -63,11 +63,11 @@ extension EnvironmentValues {
   @Entry var revealDelay: Double = 0
 }
 
-/// The sentence, arriving piece by piece the first time it shows: each word rises out of a soft blur, 35 ms after
+/// The sentence, arriving piece by piece the first time it shows: each word rises out of a soft blur, 70 ms after
 /// the one before. Quick and once: coming back to Home doesn't replay it, a new sentence (a new moment) does.
 struct HomeSentence<Content: View>: View {
   @ViewBuilder var content: Content
-  static var step: Double { 0.035 }
+  static var step: Double { 0.07 }
 
   var body: some View {
     SentenceLayout {
@@ -81,7 +81,8 @@ struct HomeSentence<Content: View>: View {
   }
 }
 
-/// One piece of the sentence arriving: fade, rise 8 points, unblur. Strong ease-out, a third of a second.
+/// One piece of the sentence arriving: fade, rise 10 points, unblur. A long, soft ease-out: quick to start, slow to
+/// settle, so the words glide in rather than snap.
 private struct Reveal: ViewModifier {
   let delay: Double
   @State private var shown = false
@@ -90,11 +91,11 @@ private struct Reveal: ViewModifier {
     let moves = !UIAccessibility.isReduceMotionEnabled
     content
       .opacity(shown ? 1 : 0)
-      .offset(y: shown || !moves ? 0 : 8)
-      .blur(radius: shown || !moves ? 0 : 5)
+      .offset(y: shown || !moves ? 0 : 10)
+      .blur(radius: shown || !moves ? 0 : 6)
       .onAppear {
         guard !shown else { return }
-        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: moves ? 0.32 : 0.2).delay(moves ? delay : 0)) { shown = true }
+        withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: moves ? 0.7 : 0.25).delay(moves ? delay : 0)) { shown = true }
       }
   }
 }
@@ -191,7 +192,7 @@ struct VoiceChip: View {
 }
 
 /// The words they'll have to type, as a warm chip. The first time it shows (and after you change it), it types
-/// itself in, a letter every 30 ms, right after the sentence reaches it.
+/// itself in, a letter every 55 ms, once the chip has settled.
 struct SayChip: View {
   let say: String
   @Environment(\.revealDelay) private var delay
@@ -223,11 +224,11 @@ struct SayChip: View {
     }
     typedFor = say
     typed = 0
-    try? await Task.sleep(for: .seconds(delay + 0.12))
+    try? await Task.sleep(for: .seconds(delay + 0.35))
     for count in 1...letters.count {
       guard !Task.isCancelled else { break }
       typed = count
-      try? await Task.sleep(for: .milliseconds(letters[count - 1] == " " ? 18 : 30))
+      try? await Task.sleep(for: .milliseconds(letters[count - 1] == " " ? 35 : 55))
     }
     typed = nil
   }
