@@ -87,7 +87,7 @@ struct ReplyIntent: LiveActivityIntent {
 /// Keeps exactly one alarm on the phone for the next morning: the voice your person recorded, at the minute they
 /// picked, or else a backup at the end of your window with the last voice you got. Never a silent morning.
 enum Scheduler {
-  private static let log = Logger(subsystem: "com.lennygarnier.sleepy", category: "scheduler")
+  private static let log = Logger(subsystem: "com.heysleepyhead.app", category: "scheduler")
   static var sounds: URL { URL.libraryDirectory.appending(path: "Sounds") }
 
   struct Plan: Equatable {

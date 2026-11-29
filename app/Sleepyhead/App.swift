@@ -18,7 +18,7 @@ struct SleepyheadApp: App {
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
-  private let log = Logger(subsystem: "com.lennygarnier.sleepy", category: "push")
+  private let log = Logger(subsystem: "com.heysleepyhead.app", category: "push")
 
   func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
     Task { await AppModel.shared.savePushToken(deviceToken) }

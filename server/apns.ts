@@ -6,7 +6,7 @@ import { connect } from "node:http2";
 // shows a line so the person knows something arrived.
 const keyId = process.env.APNS_KEY_ID, teamId = process.env.APNS_TEAM_ID;
 const key = process.env.APNS_KEY?.replace(/\\n/g, "\n");
-const topic = "com.lennygarnier.sleepy";
+const topic = "com.heysleepyhead.app";
 
 let jwt: { token: string; at: number } | null = null;
 function bearer() {

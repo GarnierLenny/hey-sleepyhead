@@ -6,7 +6,7 @@ Paste into App Store Connect. Limits in brackets, checked.
 
 - **Name** [30]: Hey Sleepyhead: Partner Alarm
 - **Subtitle** [30]: Wake up to their voice
-- **Bundle ID**: com.lennygarnier.sleepy
+- **Bundle ID**: com.heysleepyhead.app
 - **Primary category**: Lifestyle · **Secondary**: Utilities
 - **Privacy policy URL**: https://api-production-f42bd717.up.railway.app/privacy
 - **Support URL**: https://api-production-f42bd717.up.railway.app/support

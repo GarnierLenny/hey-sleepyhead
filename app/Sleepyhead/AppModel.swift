@@ -9,7 +9,7 @@ import os
 @Observable
 final class AppModel {
   static let shared = AppModel()
-  private let log = Logger(subsystem: "com.lennygarnier.sleepy", category: "model")
+  private let log = Logger(subsystem: "com.heysleepyhead.app", category: "model")
   private let defaults = UserDefaults.standard
 
   // ponytail: the token sits in UserDefaults; move it to the Keychain if the app ever holds anything sensitive.
