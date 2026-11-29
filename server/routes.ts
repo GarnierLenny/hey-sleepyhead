@@ -1,18 +1,22 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { auth, ensureTables, json, partnerOf, sql, type Member } from "./db.ts";
+import { auth, ensureTables, json, partnerOf, sql, type Member, type Window } from "./db.ts";
 import { push } from "./apns.ts";
 import { privacy, support } from "./pages.ts";
+import { cleanSay } from "./say.ts";
 
 // The whole API. Every route but POST /pair needs `Authorization: Bearer <token>`.
 //   POST /pair {name, tz, code?}    no code: a new pair and its 6-letter code; a code: join it (two people at most).
 //                                   DEMO42 is for Apple's reviewers: "Sam" has already set your alarm 2 minutes out.
 //   GET /me                         everything the app shows, including the next alarm set for me (the phone needs
 //                                   its time to schedule it; the app keeps it a surprise).
-//   PUT /me {name?, tz?, winStart?, winEnd?, pushToken?, pushEnv?}
+//   PUT /me {name?, tz?, schedule?, winStart?, winEnd?, pushToken?, pushEnv?}
+//                                   schedule: Monday to Sunday, each {start, end} in minutes or null for a day off.
+//                                   winStart/winEnd (older apps) set the same window on every day.
 //   DELETE /me                      unpair and erase both people and everything they sent (Apple requires it).
-//   POST /alarm?fireAt=<ISO>&say=   body: the voice (.caf). Sets my partner's next alarm, inside their window. `say` is
-//                                   optional: a sentence they must type before the alarm stops coming back.
+//   POST /alarm?fireAt=<ISO>&say=   body: the voice (.caf). Sets my partner's next alarm, inside that day's window. `say`
+//                                   is optional: a sentence they must type before the alarm stops coming back (40
+//                                   characters and 3 emojis at most).
 //   POST /done?alarmId=             I typed the sentence of that alarm: tells whoever set it.
 //   GET /alarm?id=                  the voice, for the two of them.
 //   POST /reply?alarmId=            body: the reply clip (.mp4). Goes to whoever recorded that alarm.
@@ -37,9 +41,25 @@ function minuteIn(tz: string, d: Date) {
     .format(d).split(":").map(Number);
   return h * 60 + m;
 }
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/** 0 for Monday … 6 for Sunday, on that date in `tz`. */
+const weekdayIn = (tz: string, d: Date) =>
+  WEEKDAYS.indexOf(new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short" }).format(d));
+
+/** Every day's window: the stored schedule, or the single window on all seven days. */
+const scheduleOf = (m: Member): (Window | null)[] =>
+  Array.isArray(m.schedule) && m.schedule.length === 7 ? m.schedule : Array(7).fill({ start: m.win_start, end: m.win_end });
+
+/** A valid window, or undefined: same day, 15 minutes to 3 hours. */
+function cleanWindow(w: unknown): Window | undefined {
+  if (w === null || typeof w !== "object") return undefined;
+  const { start, end } = w as Record<string, unknown>;
+  const ok = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 1440;
+  if (!ok(start) || !ok(end) || end - start < 15 || end - start > 180) return undefined;
+  return { start, end };
+}
 const param = (req: Request, name: string) => new URL(req.url).searchParams.get(name) ?? "";
-/** The sentence to type: one line, 60 characters at most, or null. */
-const cleanSay = (s: string) => s.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60) || null;
+
 
 /** Wraps a route that needs a member; database errors become a 502 with the route's name in the log. */
 const authed = (name: string, fn: (req: Request, me: Member) => Promise<Response>): Handler => async (req) => {
@@ -94,6 +114,7 @@ async function pair(req: Request) {
 }
 
 const window = (m: Member) => ({ start: m.win_start, end: m.win_end });
+const person = (m: Member) => ({ name: m.name, tz: m.tz, window: window(m), schedule: scheduleOf(m) });
 
 const getMe = authed("me", async (_req, me) => {
   const partner = await partnerOf(me);
@@ -105,8 +126,8 @@ const getMe = authed("me", async (_req, me) => {
   const [reply] = await sql`select id, alarm_id as "alarmId", created from replies
     where to_member = ${me.id} order by created desc limit 1`;
   return json({
-    me: { id: me.id, name: me.name, tz: me.tz, window: window(me) },
-    partner: partner ? { name: partner.name, tz: partner.tz, window: window(partner) } : null,
+    me: { id: me.id, ...person(me) },
+    partner: partner ? person(partner) : null,
     code: p && !p.demo ? p.code : null,
     incoming: incoming ?? null, sent: sent ?? null, reply: reply ?? null,
   });
@@ -115,16 +136,28 @@ const getMe = authed("me", async (_req, me) => {
 const putMe = authed("update", async (req, me) => {
   const b = await req.json().catch(() => ({}));
   const minute = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 1440 ? (v as number) : null);
-  const start = b.winStart === undefined ? me.win_start : minute(b.winStart);
-  const end = b.winEnd === undefined ? me.win_end : minute(b.winEnd);
+  let start = b.winStart === undefined ? me.win_start : minute(b.winStart);
+  let end = b.winEnd === undefined ? me.win_end : minute(b.winEnd);
   // The window can't wrap midnight and lasts 0 to 3 hours.
   if (start === null || end === null || end < start || end - start > 180) return json({ code: "bad_window" }, 400);
+  // A schedule: seven days, each a window or off. An older app's single window means the same every day.
+  let schedule = b.winStart !== undefined || b.winEnd !== undefined ? null : me.schedule;
+  if (b.schedule !== undefined) {
+    if (!Array.isArray(b.schedule) || b.schedule.length !== 7) return json({ code: "bad_window" }, 400);
+    const days = b.schedule.map((d: unknown) => (d === null ? null : cleanWindow(d)));
+    if (days.includes(undefined)) return json({ code: "bad_window" }, 400);
+    schedule = days as (Window | null)[];
+    // Older apps read one window: the first day that rings.
+    const first = schedule.find((d) => d !== null);
+    if (first) ({ start, end } = first);
+  }
   const name = cleanName(b.name) ?? me.name;
   const tz = validTz(b.tz) ? b.tz : me.tz;
   const pushToken = typeof b.pushToken === "string" && /^[0-9a-f]{64,200}$/i.test(b.pushToken) ? b.pushToken : me.push_token;
   const pushEnv = b.pushEnv === "sandbox" || b.pushEnv === "production" ? b.pushEnv : me.push_env;
   await sql`update members set name = ${name}, tz = ${tz}, win_start = ${start}, win_end = ${end},
-    push_token = ${pushToken}, push_env = ${pushEnv} where id = ${me.id}`;
+    schedule = ${schedule === null ? null : sql.json(schedule)}, push_token = ${pushToken}, push_env = ${pushEnv}
+    where id = ${me.id}`;
   return json({ ok: true });
 });
 
@@ -138,11 +171,14 @@ const sendAlarm = authed("alarm", async (req, me) => {
   const audio = Buffer.from(await req.arrayBuffer());
   if (isNaN(+fireAt) || audio.length < 1000 || audio.length > MAX_AUDIO) return json({ code: "bad_request" }, 400);
   const lead = +fireAt - Date.now();
-  if (lead < 60_000 || lead > 36 * 3600_000) return json({ code: "bad_time" }, 400);
+  // Up to a week ahead: their next morning can be after a weekend off.
+  if (lead < 60_000 || lead > 8 * 24 * 3600_000) return json({ code: "bad_time" }, 400);
   const partner = await partnerOf(me);
   if (!partner) return json({ code: "no_partner" }, 409);
   const at = minuteIn(partner.tz, fireAt);
-  if (at < partner.win_start || at > partner.win_end) return json({ code: "outside_window" }, 400);
+  const day = scheduleOf(partner)[weekdayIn(partner.tz, fireAt)];
+  if (!day) return json({ code: "day_off" }, 400);
+  if (at < day.start || at > day.end) return json({ code: "outside_window" }, 400);
   const id = randomUUID();
   await sql`delete from alarms where from_member = ${me.id} and fire_at > now()`; // one pending alarm per sender
   await sql`insert into alarms (id, pair_id, from_member, to_member, fire_at, audio, say)
