@@ -20,6 +20,58 @@ nonisolated enum Keys {
   /// The alarm the last reply answered.
   static let repliedAlarm = "repliedAlarm"
   static let scheduledKey = "scheduledKey"
+  /// The sentence still to type and the rings still to come (a Gate, as JSON).
+  static let gate = "gate"
+}
+
+/// A sentence your person wrote, to type before the alarm stops coming back. iOS always lets Stop silence a ring,
+/// so the next rings are set in advance and removed once the sentence is typed.
+nonisolated struct Gate: Codable, Equatable {
+  var alarmID: String
+  var say: String
+  var firstRing: Date
+  /// When it rings again while the sentence isn't typed.
+  var comebacks: [Date]
+
+  static let every: TimeInterval = 180
+  static let times = 5
+
+  var until: Date { comebacks.last ?? firstRing }
+  /// It has rung and can ring again: the sentence is waiting.
+  var isLive: Bool { firstRing <= .now && until > .now }
+  var next: Date? { comebacks.first { $0 > .now } }
+
+  static var stored: Gate? {
+    UserDefaults.standard.data(forKey: Keys.gate).flatMap { try? JSONDecoder().decode(Gate.self, from: $0) }
+  }
+
+  /// Forgiving on purpose: capitals, accents, punctuation and spaces don't count at 6 a.m.
+  static func matches(_ typed: String, _ wanted: String) -> Bool {
+    let goal = fold(wanted)
+    if goal.isEmpty {  // nothing but emoji or punctuation: then it has to be the same thing
+      return typed.trimmingCharacters(in: .whitespacesAndNewlines) == wanted.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    return fold(typed) == goal
+  }
+
+  static func fold(_ text: String) -> String {
+    String(
+      text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        .filter { $0.isLetter || $0.isNumber })
+  }
+
+  #if DEBUG
+    /// Run at launch in debug builds.
+    static func check() {
+      assert(matches("Im up I promise", "I'm up, I promise"))
+      assert(matches("  i'm UP, i promise!! ", "I'm up, I promise"))
+      assert(matches("deja leve", "Déjà levé"))
+      assert(!matches("I'm up, I promis", "I'm up, I promise"))
+      assert(!matches("", "I'm up"))
+      assert(matches("❤️", " ❤️ "))
+      assert(!matches("", "❤️"))
+    }
+  #endif
 }
 
 struct StopAlarmIntent: LiveActivityIntent {
@@ -31,7 +83,7 @@ struct StopAlarmIntent: LiveActivityIntent {
 
   nonisolated func perform() async throws -> some IntentResult {
     if let id = UUID(uuidString: alarmID) { try? AlarmManager.shared.stop(id: id) }
-    await Scheduler.scheduleBackup()
+    await Scheduler.afterRing()
     return .result()
   }
 }
@@ -47,7 +99,7 @@ struct ReplyIntent: LiveActivityIntent {
   nonisolated func perform() async throws -> some IntentResult {
     if let id = UUID(uuidString: alarmID) { try? AlarmManager.shared.stop(id: id) }
     UserDefaults.standard.set(alarmID, forKey: Keys.pendingReply)
-    await Scheduler.scheduleBackup()
+    await Scheduler.afterRing()
     return .result()
   }
 }
@@ -63,6 +115,8 @@ enum Scheduler {
     var date: Date
     var sound: String?
     var alarmID: UUID
+    /// The sentence to type, when whoever recorded the voice wrote one: then the alarm comes back until it's typed.
+    var say: String? = nil
   }
 
   private static var asking: Task<Bool, Never>?
@@ -87,6 +141,12 @@ enum Scheduler {
     defaults.set(state.me.tz, forKey: Keys.timeZone)
     defaults.set(state.partner?.name, forKey: Keys.partnerName)
 
+    // While an alarm is still coming back, its rings are left alone.
+    if let gate = Gate.stored {
+      if gate.isLive { return }
+      if gate.until <= .now { defaults.removeObject(forKey: Keys.gate) }
+    }
+
     if let incoming = state.incoming, incoming.fireAt > .now.addingTimeInterval(5), let id = UUID(uuidString: incoming.id) {
       let name = "voice-\(incoming.id.prefix(8)).caf"
       let file = sounds.appending(path: name)
@@ -104,7 +164,7 @@ enum Scheduler {
       defaults.set(name, forKey: Keys.lastVoice)
       defaults.set(incoming.id, forKey: Keys.lastVoiceAlarm)
       defaults.set(incoming.fireAt.timeIntervalSince1970, forKey: Keys.lastVoiceAt)
-      await apply(Plan(key: "voice:\(incoming.id)", date: incoming.fireAt, sound: name, alarmID: id))
+      await apply(Plan(key: "voice:\(incoming.id)", date: incoming.fireAt, sound: name, alarmID: id, say: incoming.say))
     } else {
       await apply(backupPlan())
     }
@@ -118,8 +178,19 @@ enum Scheduler {
     return data
   }
 
-  /// After an alarm is stopped: tomorrow's backup, until a new voice arrives.
-  static func scheduleBackup() async { await apply(backupPlan()) }
+  /// After a ring is stopped: tomorrow's backup, unless this alarm still has rings to come.
+  static func afterRing() async {
+    if let gate = Gate.stored, gate.until > .now { return }
+    await apply(backupPlan())
+  }
+
+  /// The sentence was typed: the alarm is over for good.
+  static func gateDone() async {
+    UserDefaults.standard.removeObject(forKey: Keys.gate)
+    UserDefaults.standard.removeObject(forKey: Keys.scheduledKey)
+    for alarm in (try? AlarmManager.shared.alarms) ?? [] { try? AlarmManager.shared.cancel(id: alarm.id) }
+    await apply(backupPlan())
+  }
 
   static func backupPlan() -> Plan? {
     let defaults = UserDefaults.standard
@@ -138,6 +209,15 @@ enum Scheduler {
     for alarm in current { try? manager.cancel(id: alarm.id) }
     do {
       try await schedule(plan)
+      var gate: Gate?
+      if let say = plan.say, !say.isEmpty {
+        let comebacks = (1...Gate.times).map { plan.date.addingTimeInterval(Double($0) * Gate.every) }
+        for date in comebacks {
+          try await schedule(Plan(key: plan.key, date: date, sound: plan.sound, alarmID: UUID(), say: say), comeback: true)
+        }
+        gate = Gate(alarmID: plan.alarmID.uuidString.lowercased(), say: say, firstRing: plan.date, comebacks: comebacks)
+      }
+      UserDefaults.standard.set(gate.flatMap { try? JSONEncoder().encode($0) }, forKey: Keys.gate)
       UserDefaults.standard.set(plan.key, forKey: Keys.scheduledKey)
       log.info("scheduled \(plan.key, privacy: .public)")
     } catch {
@@ -145,14 +225,21 @@ enum Scheduler {
     }
   }
 
-  private static func schedule(_ plan: Plan) async throws {
+  private static func schedule(_ plan: Plan, comeback: Bool = false) async throws {
     // The one line the app owns on the lock screen is spent on the person, not the brand.
     let name = plan.sound == nil ? nil : UserDefaults.standard.string(forKey: Keys.partnerName)
-    let title = name.map { LocalizedStringResource(String.LocalizationValue("\($0) says hey")) } ?? "Hey sleepyhead"
+    let title =
+      name.map { LocalizedStringResource(String.LocalizationValue(comeback ? "\($0) is still waiting" : "\($0) says hey")) }
+      ?? "Hey sleepyhead"
+    // With a sentence to type, the second button opens the typing screen instead of the reply camera.
+    let second =
+      plan.say?.isEmpty == false
+      ? AlarmButton(text: "I'm up", textColor: .white, systemImageName: "keyboard")
+      : AlarmButton(text: "Reply", textColor: .white, systemImageName: "video.fill")
     let alert = AlarmPresentation.Alert(
       title: title,
       stopButton: AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.fill"),
-      secondaryButton: AlarmButton(text: "Reply", textColor: .white, systemImageName: "video.fill"),
+      secondaryButton: second,
       secondaryButtonBehavior: .custom
     )
     let attributes = AlarmAttributes<SleepyMetadata>(presentation: AlarmPresentation(alert: alert), tintColor: Palette.ringTint)

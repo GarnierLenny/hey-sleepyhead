@@ -5,6 +5,12 @@ import os
 struct SleepyheadApp: App {
   @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
+  init() {
+    #if DEBUG
+      Gate.check()
+    #endif
+  }
+
   var body: some Scene {
     WindowGroup { RootView() }
   }
@@ -84,6 +90,7 @@ struct RootView: View {
     }
     .onChange(of: scenePhase, initial: true) { _, phase in
       guard phase == .active else { return }
+      model.reloadLocal()  // before the reply screen opens: it needs to know if a sentence is waiting
       if let pending = UserDefaults.standard.string(forKey: Keys.pendingReply) {
         UserDefaults.standard.removeObject(forKey: Keys.pendingReply)
         model.replying = pending

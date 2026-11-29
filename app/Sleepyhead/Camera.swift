@@ -63,10 +63,11 @@ final class ReplyCamera: NSObject {
     #endif
   }
 
-  func record(playing voice: URL?) {
+  func record(playing voice: URL?, limit: Double = maxSeconds) {
     startedAt = .now
     phase = .recording
     #if !targetEnvironment(simulator)
+      output.maxRecordedDuration = CMTime(seconds: limit, preferredTimescale: 600)
       let file = URL.temporaryDirectory.appending(path: "reply-\(UUID().uuidString.prefix(8)).mov")
       output.startRecording(to: file, recordingDelegate: self)
     #endif
@@ -98,11 +99,18 @@ final class ReplyCamera: NSObject {
     session.stopRunning()
   }
 
-  /// An .mp4 under the server's 10 MB: 720p first, medium quality if that's still too big.
-  static func export(_ movie: URL) async throws -> URL {
-    for preset in [AVAssetExportPreset1280x720, AVAssetExportPresetMediumQuality] {
+  /// An .mp4 under the server's 10 MB: 720p first, then smaller if that's still too big. With `captions`, what
+  /// was typed is drawn into the picture.
+  static func export(_ movie: URL, captions: Captions? = nil) async throws -> URL {
+    let asset = AVURLAsset(url: movie)
+    let composition = try await captions?.composition(for: asset)
+    // A long clip never fits at 720p: don't spend the seconds finding that out.
+    let long = ((try? await asset.load(.duration).seconds) ?? 0) > 12
+    let presets = [AVAssetExportPreset1280x720, AVAssetExportPreset960x540, AVAssetExportPresetMediumQuality]
+    for preset in long ? Array(presets.dropFirst()) : presets {
       let out = URL.temporaryDirectory.appending(path: "reply-\(UUID().uuidString.prefix(8)).mp4")
-      guard let export = AVAssetExportSession(asset: AVURLAsset(url: movie), presetName: preset) else { continue }
+      guard let export = AVAssetExportSession(asset: asset, presetName: preset) else { continue }
+      if let composition { export.videoComposition = composition }
       try await export.export(to: out, as: .mp4)
       let size = (try? out.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? .max
       if size < 9_500_000 { return out }

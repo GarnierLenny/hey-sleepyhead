@@ -13,11 +13,15 @@ struct RecordFlow: View {
   @State private var problem: String?
   @State private var micDenied = false
   @State private var rolls = 0
+  /// The sentence they'll have to type before their alarm stops coming back. Empty: Stop just stops.
+  @State private var say = ""
+  @FocusState private var sayFocused: Bool
   @Environment(\.dismiss) private var dismiss
 
   private enum Phase: Equatable { case speaking, picking, sent(Date) }
 
   private var name: String { partner.name }
+  private var cleanSay: String { say.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var fireAt: Date { Clock.next(Int(minute), in: partner.timeZone) }
 
   var body: some View {
@@ -25,7 +29,7 @@ struct RecordFlow: View {
       switch phase {
       case .speaking: speaking.transition(.step)
       case .picking: picking.transition(.step)
-      case .sent(let at): NightEnd(model: model, partner: partner, fireAt: at) { dismiss() }.transition(.step)
+      case .sent(let at): NightEnd(model: model, partner: partner, fireAt: at, say: cleanSay) { dismiss() }.transition(.step)
       }
     }
     .animation(.settle, value: phase)
@@ -207,6 +211,25 @@ struct RecordFlow: View {
         .buttonStyle(SmallPillStyle(prominent: false))
         .padding(.top, 14)
       }
+
+      Display("Make \(name) type it.", size: 28).padding(.top, 28)
+      Lead("Until \(name) types this, the alarm comes back every 3 minutes. Leave it empty and Stop just stops.")
+        .padding(.top, 6)
+      HStack(spacing: 10) {
+        TextField("I'm up, I promise", text: $say)
+          .focused($sayFocused)
+          .submitLabel(.done)
+          .font(.body.weight(.semibold))
+          .accessibilityLabel("A sentence \(name) has to type to stop the alarm. Optional.")
+        Text("\(say.count) of 60").font(.footnote).monospacedDigit().foregroundStyle(Palette.secondary)
+      }
+      .padding(.horizontal, 16)
+      .frame(minHeight: 54)
+      .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 16))
+      .overlay(RoundedRectangle(cornerRadius: 16).stroke(sayFocused ? Palette.violet : Palette.border, lineWidth: sayFocused ? 2 : 1))
+      .animation(.press, value: sayFocused)
+      .onChange(of: say) { _, now in if now.count > 60 { say = String(now.prefix(60)) } }
+      .padding(.top, 12)
       if let problem { ErrorLine(problem) }
     } footer: {
       Text("\(name) won't know until it rings.").font(.subheadline).foregroundStyle(Palette.secondary)
@@ -223,7 +246,7 @@ struct RecordFlow: View {
     problem = nil
     Task {
       do {
-        try await model.send(voice: voice, at: at)
+        try await model.send(voice: voice, at: at, say: cleanSay)
         phase = .sent(at)
       } catch {
         // The recording stays: fix the minute or the connection and send again.
@@ -244,6 +267,7 @@ struct NightEnd: View {
   let model: AppModel
   let partner: Person
   let fireAt: Date
+  var say = ""
   let done: () -> Void
 
   var body: some View {
@@ -258,7 +282,8 @@ struct NightEnd: View {
         .foregroundStyle(Palette.secondary)
         .padding(.top, 10)
       Lead(
-        (Clock.sameClock(as: zone) ? "" : "That's \(Clock.time(fireAt)) for you. ")
+        (say.isEmpty ? "" : "And has to type “\(say)” to make it stop. ")
+          + (Clock.sameClock(as: zone) ? "" : "That's \(Clock.time(fireAt)) for you. ")
           + "Changed your mind? Record again any time before it rings."
       )
       .padding(.top, 8)
@@ -275,7 +300,7 @@ struct NightEnd: View {
       } else if model.camera == .notDetermined {
         askCard(
           symbol: "video", title: "When it's your morning",
-          detail: "You can answer \(name) on camera, half asleep. Only \(name) sees it, and Stop is always fine. Allow the camera now so the morning has no pop-up.",
+          detail: "You can answer \(name) on camera, half asleep. Only \(name) sees it. Allow the camera now so the morning has no pop-up.",
           action: "Allow camera"
         ) { await model.askCamera() }
       }

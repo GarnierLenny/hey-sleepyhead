@@ -86,12 +86,15 @@ final class AppModel {
     var voice: URL
   }
   private(set) var morning: Morning?
+  /// The sentence still to type, while this morning's alarm keeps coming back.
+  private(set) var gate: Gate?
   private(set) var hasReplied = false
   private(set) var hasLastVoice = false
   private(set) var replyThumbnail: UIImage?
   private var thumbnailFor: String?
 
-  private func reloadLocal() {
+  func reloadLocal() {
+    gate = Gate.stored.flatMap { $0.isLive ? $0 : nil }
     let id = defaults.string(forKey: Keys.lastVoiceAlarm)
     let name = defaults.string(forKey: Keys.lastVoice)
     hasLastVoice = name != nil
@@ -151,10 +154,26 @@ final class AppModel {
     }
   }
 
-  /// Sends the recorded voice as the partner's next alarm.
-  func send(voice: URL, at fireAt: Date) async throws {
+  /// The sentence was typed: the alarm stops coming back, and whoever set it is told.
+  func gateTyped() async {
+    guard let gate else { return }
+    self.gate = nil
+    await Scheduler.gateDone()
+    if let token {
+      var req = URLRequest(url: Api.base.appending(path: "done").query(["alarmId": gate.alarmID]))
+      req.httpMethod = "POST"
+      req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
+      try? await upload(req)  // best effort: the alarm is already over on this phone
+    }
+    reloadLocal()
+  }
+
+  /// Sends the recorded voice as the partner's next alarm, with the sentence they'll have to type, if any.
+  func send(voice: URL, at fireAt: Date, say: String = "") async throws {
     guard let token else { return }
-    var req = URLRequest(url: Api.base.appending(path: "alarm").query(["fireAt": fireAt.formatted(.iso8601)]))
+    var query = ["fireAt": fireAt.formatted(.iso8601)]
+    if !say.isEmpty { query["say"] = say }
+    var req = URLRequest(url: Api.base.appending(path: "alarm").query(query))
     req.httpMethod = "POST"
     req.httpBody = try Data(contentsOf: voice)
     req.setValue("audio/x-caf", forHTTPHeaderField: "content-type")
@@ -217,7 +236,7 @@ final class AppModel {
     for alarm in (try? AlarmManager.shared.alarms) ?? [] { try? AlarmManager.shared.cancel(id: alarm.id) }
     for key in [
       "token", "setupStep", "startedThePair", "hasSentOnce", Keys.window, Keys.timeZone, Keys.lastVoice, Keys.lastVoiceAlarm,
-      Keys.lastVoiceAt, Keys.partnerName, Keys.repliedAlarm, Keys.scheduledKey,
+      Keys.lastVoiceAt, Keys.partnerName, Keys.repliedAlarm, Keys.scheduledKey, Keys.gate,
     ] {
       defaults.removeObject(forKey: key)
     }

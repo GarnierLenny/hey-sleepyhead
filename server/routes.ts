@@ -11,7 +11,9 @@ import { privacy, support } from "./pages.ts";
 //                                   its time to schedule it; the app keeps it a surprise).
 //   PUT /me {name?, tz?, winStart?, winEnd?, pushToken?, pushEnv?}
 //   DELETE /me                      unpair and erase both people and everything they sent (Apple requires it).
-//   POST /alarm?fireAt=<ISO>        body: the voice (.caf). Sets my partner's next alarm, inside their window.
+//   POST /alarm?fireAt=<ISO>&say=   body: the voice (.caf). Sets my partner's next alarm, inside their window. `say` is
+//                                   optional: a sentence they must type before the alarm stops coming back.
+//   POST /done?alarmId=             I typed the sentence of that alarm: tells whoever set it.
 //   GET /alarm?id=                  the voice, for the two of them.
 //   POST /reply?alarmId=            body: the reply clip (.mp4). Goes to whoever recorded that alarm.
 //   GET /reply?id=                  the clip, for the two of them.
@@ -20,6 +22,7 @@ type Handler = (req: Request) => Promise<Response>;
 
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // no I or O, they read as 1 and 0
 const DEMO = "DEMO42";
+const DEMO_SAY = "I'm up, I promise";
 const MAX_AUDIO = 1_500_000, MAX_VIDEO = 10_000_000;
 const demoVoice = readFileSync(new URL("./demo.caf", import.meta.url)); // Sam's voice: macOS `say`, Samantha
 
@@ -35,6 +38,8 @@ function minuteIn(tz: string, d: Date) {
   return h * 60 + m;
 }
 const param = (req: Request, name: string) => new URL(req.url).searchParams.get(name) ?? "";
+/** The sentence to type: one line, 60 characters at most, or null. */
+const cleanSay = (s: string) => s.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60) || null;
 
 /** Wraps a route that needs a member; database errors become a 502 with the route's name in the log. */
 const authed = (name: string, fn: (req: Request, me: Member) => Promise<Response>): Handler => async (req) => {
@@ -57,8 +62,8 @@ async function pair(req: Request) {
       await sql`insert into pairs (id, code, demo) values (${pairId}, ${"D" + randomUUID().slice(0, 8)}, true)`;
       await sql`insert into members (id, pair_id, token, name, tz) values (${sam}, ${pairId}, ${randomUUID()}, 'Sam', 'Europe/Paris')`;
       await sql`insert into members (id, pair_id, token, name, tz) values (${me.id}, ${pairId}, ${me.token}, ${name}, ${tz})`;
-      await sql`insert into alarms (id, pair_id, from_member, to_member, fire_at)
-        values (${randomUUID()}, ${pairId}, ${sam}, ${me.id}, now() + interval '2 minutes')`; // no audio: Sam's sample
+      await sql`insert into alarms (id, pair_id, from_member, to_member, fire_at, say)
+        values (${randomUUID()}, ${pairId}, ${sam}, ${me.id}, now() + interval '2 minutes', ${DEMO_SAY})`; // no audio: Sam's sample
       return json({ memberId: me.id, token: me.token, code: DEMO });
     }
 
@@ -93,9 +98,9 @@ const window = (m: Member) => ({ start: m.win_start, end: m.win_end });
 const getMe = authed("me", async (_req, me) => {
   const partner = await partnerOf(me);
   const [p] = await sql`select code, demo from pairs where id = ${me.pair_id}`;
-  const [incoming] = await sql`select id, fire_at as "fireAt" from alarms
+  const [incoming] = await sql`select id, fire_at as "fireAt", say from alarms
     where to_member = ${me.id} and fire_at > now() - interval '30 minutes' order by created desc limit 1`;
-  const [sent] = await sql`select id, fire_at as "fireAt" from alarms
+  const [sent] = await sql`select id, fire_at as "fireAt", say, done_at as "doneAt" from alarms
     where from_member = ${me.id} and fire_at > now() - interval '12 hours' order by created desc limit 1`;
   const [reply] = await sql`select id, alarm_id as "alarmId", created from replies
     where to_member = ${me.id} order by created desc limit 1`;
@@ -140,10 +145,19 @@ const sendAlarm = authed("alarm", async (req, me) => {
   if (at < partner.win_start || at > partner.win_end) return json({ code: "outside_window" }, 400);
   const id = randomUUID();
   await sql`delete from alarms where from_member = ${me.id} and fire_at > now()`; // one pending alarm per sender
-  await sql`insert into alarms (id, pair_id, from_member, to_member, fire_at, audio)
-    values (${id}, ${me.pair_id}, ${me.id}, ${partner.id}, ${fireAt}, ${audio})`;
+  await sql`insert into alarms (id, pair_id, from_member, to_member, fire_at, audio, say)
+    values (${id}, ${me.pair_id}, ${me.id}, ${partner.id}, ${fireAt}, ${audio}, ${cleanSay(param(req, "say"))})`;
   await push(partner.push_token, partner.push_env, `${me.name} recorded your next alarm 🤫`, { kind: "alarm", id });
   return json({ id, fireAt });
+});
+
+const done = authed("done", async (req, me) => {
+  const [a] = await sql`update alarms set done_at = now()
+    where id = ${param(req, "alarmId")} and to_member = ${me.id} and done_at is null returning from_member`;
+  if (!a) return json({ ok: true }); // already told, or not theirs: nothing to do
+  const [to] = await sql`select push_token, push_env from members where id = ${a.from_member}`;
+  await push(to?.push_token ?? null, to?.push_env ?? null, `${me.name} typed it. They're up.`, { kind: "done" });
+  return json({ ok: true });
 });
 
 const getAlarm = authed("voice", async (req, me) => {
@@ -182,6 +196,7 @@ export const routes: Record<string, Handler> = {
   "DELETE /me": deleteMe,
   "POST /alarm": sendAlarm,
   "GET /alarm": getAlarm,
+  "POST /done": done,
   "POST /reply": sendReply,
   "GET /reply": getReply,
 };

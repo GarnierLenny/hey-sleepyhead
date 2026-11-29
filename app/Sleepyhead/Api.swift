@@ -16,6 +16,10 @@ struct Person: Codable {
 struct AlarmRef: Codable, Equatable {
   var id: String
   var fireAt: Date
+  /// The sentence to type before the alarm stops coming back, when whoever set it wrote one.
+  var say: String?
+  /// When that sentence was typed.
+  var doneAt: Date?
 }
 
 struct ReplyRef: Codable, Equatable {

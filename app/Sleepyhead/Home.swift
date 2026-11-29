@@ -18,6 +18,7 @@ struct HomeView: View {
 
   /// Which moment of the day Home is in.
   private enum Moment {
+    case comingBack(Gate)  // you pressed Stop, but there's a sentence to type: it rings again
     case morning(AppModel.Morning)  // their voice rang and you haven't answered yet
     case sentTonight(AlarmRef)  // you've recorded: nothing left to do
     case theyAreWaiting  // you just joined and haven't recorded yet
@@ -72,6 +73,7 @@ struct HomeView: View {
     [
       alarmsBlocked(state), model.notifications == .notDetermined, model.camera == .notDetermined, model.morning != nil,
       model.hasReplied, state.sent != nil, state.incoming != nil, state.reply != nil, model.replyThumbnail != nil,
+      model.gate != nil, state.sent?.doneAt != nil,
     ]
   }
 
@@ -83,6 +85,7 @@ struct HomeView: View {
   }
 
   private func moment(_ state: PairState) -> Moment {
+    if let gate = model.gate { return .comingBack(gate) }
     if let morning = model.morning, !model.hasReplied { return .morning(morning) }
     if let sent = state.sent, sent.fireAt > .now { return .sentTonight(sent) }
     if !model.startedThePair, !model.hasSentOnce { return .theyAreWaiting }
@@ -101,6 +104,9 @@ struct HomeView: View {
     let name = partner.name
     let zone = partner.timeZone
     switch moment {
+    case .comingBack:
+      Display("\(name) isn't done with you.")
+      Lead("Stop only bought you 3 minutes.").padding(.top, 10)
     case .morning(let morning):
       Display(Text("\(name) woke you at \(Text(Clock.time(morning.rangAt)).foregroundStyle(Palette.violetText))."))
       Lead("Hear it again, or answer before the day starts.").padding(.top, 10)
@@ -137,6 +143,31 @@ struct HomeView: View {
     let between = "between \(Clock.time(minute: window.start, in: .current)) and \(Clock.time(minute: window.end, in: .current))"
     if alarmsBlocked(state) {
       AlarmsOffCard(model: model, partner: name)
+    } else if case .comingBack(let gate) = moment {
+      HStack(alignment: .top, spacing: 14) {
+        Image(systemName: "alarm")
+          .font(.title3)
+          .foregroundStyle(Palette.violet)
+          .frame(width: 44, height: 44)
+          .background(Palette.ground, in: Circle())
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(
+            gate.next.map { "It comes back at \(Text(Clock.time($0)).foregroundStyle(Palette.violetText))." }
+              ?? "That was the last ring."
+          )
+          .font(.headline)
+          .foregroundStyle(Palette.ink)
+          Text("And every 3 minutes after, until you type what \(name) wrote. Five times at most.")
+            .font(.subheadline)
+            .foregroundStyle(Palette.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      .padding(18)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 26))
+      .accessibilityElement(children: .combine)
     } else if case .morning(let morning) = moment {
       VStack(alignment: .leading, spacing: 4) {
         HStack(spacing: 14) {
@@ -212,6 +243,8 @@ struct HomeView: View {
   private func askRow(_ moment: Moment, _ state: PairState, _ partner: Person) -> some View {
     if alarmsBlocked(state) {
       EmptyView()
+    } else if case .comingBack = moment {
+      EmptyView()  // one job right now: type it
     } else if model.notifications == .notDetermined, model.startedThePair || model.hasSentOnce {
       AskRow(
         symbol: "bell", title: "Get \(partner.name)'s alarm on time.",
@@ -230,6 +263,22 @@ struct HomeView: View {
   private func primary(_ moment: Moment, _ partner: Person) -> some View {
     let name = partner.name
     switch moment {
+    case .comingBack(let gate):
+      VStack(spacing: 10) {
+        Button {
+          model.replying = gate.alarmID
+        } label: {
+          Label("Type it and end it", systemImage: "keyboard")
+        }
+        .buttonStyle(PillStyle())
+        Text(
+          model.camera == .denied || model.camera == .restricted
+            ? "Typing only: the camera is off." : "The camera films you while you type. You choose if it's sent."
+        )
+        .font(.subheadline)
+        .foregroundStyle(Palette.secondary)
+        .multilineTextAlignment(.center)
+      }
     case .morning(let morning):
       VStack(spacing: 10) {
         Button {
@@ -324,6 +373,12 @@ struct HomeView: View {
       }
       .buttonStyle(Pressable(scale: 0.98))
       .accessibilityLabel("Watch \(partner.name)'s reply")
+    } else if let done = state.sent?.doneAt {
+      // They typed the sentence but kept the clip: at least you know it worked.
+      Label("\(partner.name) typed it at \(Clock.time(done, in: partner.timeZone)). They're up.", systemImage: "checkmark.circle")
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(Palette.ink)
+        .frame(maxWidth: .infinity)
     } else if !model.hasSentOnce || state.sent != nil {
       Text("\(partner.name)'s reply shows up here once you've woken them.")
         .font(.subheadline)

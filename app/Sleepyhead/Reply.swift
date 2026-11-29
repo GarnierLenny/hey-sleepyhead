@@ -47,25 +47,53 @@ struct ReplyView: View {
   @State private var sent: URL?
   @State private var problem: String?
   @State private var brightnessBefore: CGFloat?
+  /// This morning's alarm has a sentence to type: then the camera films the typing instead of a hello.
+  @State private var gate: Gate?
+  /// Every keystroke, once the sentence is typed.
+  @State private var strokes: [Captions.Stroke]?
+  /// The clip with the typing drawn on it, or `failed` when that couldn't be done (then the plain clip is sent).
+  @State private var captioned: URL?
+  @State private var captionFailed = false
   @Environment(\.dismiss) private var dismiss
+
+  init(model: AppModel) {
+    self.model = model
+    _gate = State(initialValue: model.gate)
+  }
 
   private var name: String { model.state?.partner?.name ?? "them" }
   private var voice: URL? {
     UserDefaults.standard.string(forKey: Keys.lastVoice).map { Scheduler.sounds.appending(path: $0) }
   }
+  private var clip: URL? { if case .done(let movie) = camera.phase { movie } else { nil } }
+  /// The typed clip is still getting its captions.
+  private var captioning: Bool { gate != nil && strokes != nil && captioned == nil && !captionFailed }
 
   var body: some View {
     ZStack {
       if let sent {
         SentView(clip: sent, name: name) { close() }.transition(.step)
+      } else if let gate, strokes == nil {
+        TypeItView(name: name, camera: camera, gate: gate, typed: typed, close: close)
+          .environment(\.colorScheme, .light)
+          .transition(.step)
+      } else if gate != nil, clip == nil {
+        upScreen.environment(\.colorScheme, .light).transition(.step)
       } else {
         // Warm white in both themes: at full brightness this surround is the light for your face.
         cameraScreen.environment(\.colorScheme, .light).transition(.step)
       }
     }
     .animation(.settle, value: sent)
+    .animation(.settle, value: strokes)
+    .animation(.settle, value: clip)
     .sensoryFeedback(.success, trigger: sent) { _, new in new != nil }
-    .task { await camera.prepare() }
+    .task {
+      await camera.prepare()
+      // With a sentence to type, filming starts by itself. The screen says so in red.
+      if gate != nil, camera.phase == .idle { camera.record(playing: voice, limit: TypeItView.maxSeconds) }
+    }
+    .task(id: "\(clip?.path ?? "")|\(strokes != nil)") { await caption() }
     .onAppear { light(true) }
     .onDisappear {
       camera.shutDown()
@@ -79,6 +107,23 @@ struct ReplyView: View {
     dismiss()
   }
 
+  /// The sentence is typed: the alarm is over, whatever happens to the clip.
+  private func typed(_ strokes: [Captions.Stroke]) {
+    self.strokes = strokes
+    if camera.phase == .recording { camera.stop() }
+    Task { await model.gateTyped() }
+  }
+
+  /// Draws what was typed onto the clip, once both exist.
+  private func caption() async {
+    guard let clip, let strokes, let gate, captioned == nil, !captionFailed else { return }
+    do {
+      captioned = try await ReplyCamera.export(clip, captions: Captions(header: "\(name): type “\(gate.say)”", strokes: strokes))
+    } catch {
+      captionFailed = true
+    }
+  }
+
   /// Turns the screen up while filming, and puts it back after.
   private func light(_ on: Bool) {
     let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
@@ -90,6 +135,29 @@ struct ReplyView: View {
       screen.brightness = before
       brightnessBefore = nil
     }
+  }
+
+  /// Typed, with no clip to show (camera off, or still being saved).
+  private var upScreen: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Spacer()
+      CheckBadge().accessibilityHidden(true)
+      Display("You're up.").padding(.top, 22)
+      Lead("The alarm is over for good.").padding(.top, 10)
+      Spacer()
+      if camera.phase == .recording {
+        HStack(spacing: 10) {
+          ProgressView()
+          Text("Saving your clip…").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.secondary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 56)
+      } else {
+        Button("Done") { close() }.buttonStyle(PillStyle())
+      }
+    }
+    .padding(.horizontal, 20)
+    .padding(.bottom, 16)
+    .background(Palette.warm)
   }
 
   private var cameraScreen: some View {
@@ -114,7 +182,7 @@ struct ReplyView: View {
 
   private var title: String {
     switch camera.phase {
-    case .done: "Send it to \(name)?"
+    case .done: gate == nil ? "Send it to \(name)?" : "You're up."
     case .failed: "Can't film right now."
     default: "Say good morning to \(name)."
     }
@@ -138,30 +206,39 @@ struct ReplyView: View {
         .background(.white, in: Capsule())
       }
     case .done:
-      Text("Playing on a loop").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.secondary)
+      HStack(spacing: 8) {
+        if captioning { ProgressView() }
+        Text(captioning ? "Adding what you typed…" : "Playing on a loop")
+      }
+      .font(.subheadline.weight(.semibold))
+      .foregroundStyle(Palette.secondary)
     case .failed:
       EmptyView()
     }
   }
 
-  private var preview: some View {
-    ZStack(alignment: .topLeading) {
-      switch camera.phase {
-      case .done(let movie):
-        LoopingClip(url: movie)
-      default:
+  @ViewBuilder private var preview: some View {
+    if case .done(let movie) = camera.phase {
+      // The whole clip, uncropped: what they will see, captions included.
+      LoopingClip(url: captioned ?? movie)
+        .id(captioned ?? movie)
+        .aspectRatio(9 / 16, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 26))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    } else {
+      ZStack(alignment: .topLeading) {
         if camera.hasCamera { CameraPreview(session: camera.session) } else { CameraStandIn() }
+        switch camera.phase {
+        case .idle, .recording:
+          // One card for both: its bars light up when the voice starts.
+          let playing = camera.phase == .recording
+          VoiceCard(name: name, caption: playing ? "Playing" : "Plays when you start", played: playing ? nil : 0).padding(12)
+        default: EmptyView()
+        }
       }
-      switch camera.phase {
-      case .idle, .recording:
-        // One card for both: its bars light up when the voice starts.
-        let playing = camera.phase == .recording
-        VoiceCard(name: name, caption: playing ? "Playing" : "Plays when you start", played: playing ? nil : 0).padding(12)
-      default: EmptyView()
-      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .clipShape(RoundedRectangle(cornerRadius: 30))
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .clipShape(RoundedRectangle(cornerRadius: 30))
   }
 
   @ViewBuilder private var controls: some View {
@@ -188,20 +265,26 @@ struct ReplyView: View {
         if let problem {
           ErrorLine("\(problem) Your clip is still here.")
         } else {
-          Text("Only \(name) sees it. Nothing is posted unless you post it.")
-            .font(.subheadline)
-            .foregroundStyle(Palette.secondary)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
+          Text(
+            gate == nil
+              ? "Only \(name) sees it. Nothing is posted unless you post it."
+              : "The alarm is over for good. Send \(name) the proof? Only \(name) sees it."
+          )
+          .font(.subheadline)
+          .foregroundStyle(Palette.secondary)
+          .multilineTextAlignment(.center)
+          .frame(maxWidth: .infinity)
         }
         HStack(spacing: 10) {
           Button {
             problem = nil
-            camera.retake()
+            // A typed sentence can't be retaken: the other way out is not sending it.
+            if gate == nil { camera.retake() } else { close() }
           } label: {
-            Text("Retake")
+            Text(gate == nil ? "Retake" : "Don't send")
               .font(.headline)
               .foregroundStyle(Palette.ink)
+              .padding(.horizontal, 18)
               .frame(minWidth: 104, minHeight: 56)
               .background(.white, in: Capsule())
           }
@@ -209,7 +292,7 @@ struct ReplyView: View {
           .disabled(sending)
           Button(sending ? "Sending…" : problem == nil ? "Send to \(name)" : "Send again") { send(movie) }
             .buttonStyle(PillStyle())
-            .disabled(sending)
+            .disabled(sending || captioning)
         }
       }
     case .failed(let message):
@@ -229,7 +312,8 @@ struct ReplyView: View {
     problem = nil
     Task {
       do {
-        let clip = try await ReplyCamera.export(movie)
+        let clip: URL
+        if let captioned { clip = captioned } else { clip = try await ReplyCamera.export(movie) }
         try await model.sendReply(clip: clip)
         // The camera is done: letting go of the microphone lets the "sent" tap be felt.
         camera.shutDown()
@@ -315,9 +399,10 @@ struct ClipView: View {
         .accessibilityLabel("Save or share this clip")
       }
       LoopingClip(url: url)
-        .frame(height: 340)
-        .frame(maxWidth: .infinity)
+        .aspectRatio(9 / 16, contentMode: .fit)  // the whole clip: captions sit near its top and bottom
+        .frame(maxHeight: 400)
         .clipShape(RoundedRectangle(cornerRadius: 26))
+        .frame(maxWidth: .infinity)
         .padding(.top, 12)
         .accessibilityLabel("\(name)'s reply")
       Display("\(name) woke up to you.", size: 30).padding(.top, 16)

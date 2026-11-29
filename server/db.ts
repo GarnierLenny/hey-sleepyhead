@@ -26,7 +26,9 @@ export function ensureTables() {
       created timestamptz not null default now());
     create table if not exists replies (id text primary key, pair_id text not null references pairs(id) on delete cascade,
       alarm_id text not null, from_member text not null, to_member text not null, video bytea not null,
-      created timestamptz not null default now())`)
+      created timestamptz not null default now());
+    alter table alarms add column if not exists say text;
+    alter table alarms add column if not exists done_at timestamptz`)
     .catch((e) => { ready = null; throw e; }); // a failed create retries on the next call
   return ready;
 }
