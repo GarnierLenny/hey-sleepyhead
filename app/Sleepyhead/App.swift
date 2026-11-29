@@ -43,6 +43,7 @@ struct ReplyTarget: Identifiable { let id: String }
 struct RootView: View {
   private let model = AppModel.shared
   @Environment(\.scenePhase) private var scenePhase
+  @AppStorage(Appearance.key) private var appearance = Appearance.system.rawValue
 
   private enum Route { case onboarding, loading, wakeTime, alarms, invite, waiting, home }
   private var route: Route {
@@ -91,6 +92,7 @@ struct RootView: View {
     }
     // An alarm starting or stopping while the app is on screen changes what Home should say.
     .task { for await _ in AlarmManager.shared.alarmUpdates { model.reloadLocal() } }
+    .onChange(of: appearance, initial: true) { _, new in Appearance.apply(new) }
     .onChange(of: scenePhase, initial: true) { _, phase in
       guard phase == .active else { return }
       model.openPendingReply()

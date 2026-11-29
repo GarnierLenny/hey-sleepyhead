@@ -517,3 +517,35 @@ struct MorningWash: View {
     .accessibilityHidden(true)
   }
 }
+
+// MARK: Appearance
+
+/// Light, dark, or the phone's setting. Stored on this phone.
+enum Appearance: String, CaseIterable, Identifiable {
+  case system, light, dark
+  static let key = "appearance"
+  var id: String { rawValue }
+  var label: String {
+    switch self {
+    case .system: "Phone"
+    case .light: "Light"
+    case .dark: "Dark"
+    }
+  }
+
+  var style: UIUserInterfaceStyle {
+    switch self {
+    case .system: .unspecified
+    case .light: .light
+    case .dark: .dark
+    }
+  }
+
+  /// On the whole window, so every sheet and full-screen view follows it, not just one screen.
+  static func apply(_ raw: String) {
+    let style = (Appearance(rawValue: raw) ?? .system).style
+    for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+      for window in scene.windows { window.overrideUserInterfaceStyle = style }
+    }
+  }
+}

@@ -106,15 +106,6 @@ final class AppModel {
     replying = pending
   }
 
-  #if DEBUG
-    /// Test lever: opens the typing screen now, with a sentence and no alarm.
-    func debugOpenTyping() {
-      Scheduler.debugGate()
-      reloadLocal()
-      if let gate { replying = gate.alarmID }
-    }
-  #endif
-
   func reloadLocal() {
     gate = Gate.stored.flatMap { $0.isLive ? $0 : nil }
     let id = defaults.string(forKey: Keys.lastVoiceAlarm)

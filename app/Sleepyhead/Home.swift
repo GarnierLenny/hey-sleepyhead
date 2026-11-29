@@ -440,14 +440,24 @@ struct AskRow: View {
 struct SettingsSheet: View {
   let model: AppModel
   @State private var confirmUnpair = false
-  #if DEBUG
-    @State private var debugNote: String?
-  #endif
+  @AppStorage(Appearance.key) private var appearance = Appearance.system.rawValue
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
     NavigationStack {
       Form {
+        Section {
+          Picker("Look", selection: $appearance) {
+            ForEach(Appearance.allCases) { Text($0.label).tag($0.rawValue) }
+          }
+          .pickerStyle(.segmented)
+          .listRowBackground(Color.clear)
+          .listRowInsets(EdgeInsets())
+        } header: {
+          Text("Look")
+        } footer: {
+          Text("Phone follows your iPhone's light and dark setting.")
+        }
         if let partner = model.state?.partner {
           Section("Your pair") {
             LabeledContent("Paired with", value: partner.name)
@@ -463,30 +473,6 @@ struct SettingsSheet: View {
         } footer: {
           Text("Deletes both of you, every voice and every reply.")
         }
-        #if DEBUG
-          // ponytail: temporary test levers. They don't exist in the App Store build; delete once testing is done.
-          Section {
-            Button("Ring in 20 seconds, with a sentence") {
-              Task {
-                debugNote =
-                  await Scheduler.debugRing()
-                  ? "Set for \(Clock.time(.now.addingTimeInterval(20))). It rings in 20 seconds, then every minute until you type \"I'm up, I promise\". Lock the phone or stay here."
-                  : "Couldn't set it. Are alarms allowed?"
-              }
-            }
-            Button("Open the typing screen now") {
-              dismiss()
-              Task {
-                try? await Task.sleep(for: .milliseconds(600))  // let this sheet leave first
-                model.debugOpenTyping()
-              }
-            }
-          } header: {
-            Text("Debug")
-          } footer: {
-            Text(debugNote ?? "Only in builds installed from the Mac. Never in the App Store version.")
-          }
-        #endif
       }
       .navigationTitle("Settings")
       .navigationBarTitleDisplayMode(.inline)
