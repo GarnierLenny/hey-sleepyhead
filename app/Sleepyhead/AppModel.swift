@@ -187,7 +187,13 @@ final class AppModel {
   }
 
   /// Sends the recorded voice as the partner's next alarm, with the sentence they'll have to type, if any.
-  func send(voice: URL, at fireAt: Date, say: String = "", saveAs duration: TimeInterval? = nil) async throws {
+  /// The voice of the alarm you sent last, kept on this phone: Home plays it from the sentence.
+  private(set) var sentVoiceID = UserDefaults.standard.string(forKey: "sentVoice")
+  var sentVoice: SavedAlarm? { SavedAlarms.shared.all.first { $0.id.uuidString == sentVoiceID } }
+
+  func send(
+    voice: URL, at fireAt: Date, say: String = "", saveAs duration: TimeInterval? = nil, reusing: SavedAlarm? = nil
+  ) async throws {
     guard let token else { return }
     var query = ["fireAt": fireAt.formatted(.iso8601)]
     if !say.isEmpty { query["say"] = say }
@@ -198,7 +204,9 @@ final class AppModel {
     req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
     try await upload(req)
     // Every new recording is kept on this phone, to send again another night.
-    if let duration { SavedAlarms.shared.add(voice: voice, duration: duration, say: say) }
+    let used = duration.flatMap { SavedAlarms.shared.add(voice: voice, duration: $0, say: say) } ?? reusing
+    sentVoiceID = used?.id.uuidString
+    defaults.set(sentVoiceID, forKey: "sentVoice")
     hasSentOnce = true
     defaults.set(true, forKey: "hasSentOnce")
     await refresh()
@@ -291,6 +299,8 @@ final class AppModel {
     }
     try? FileManager.default.removeItem(at: Scheduler.sounds)
     SavedAlarms.shared.deleteAll()  // "delete everything" means these too
+    sentVoiceID = nil
+    defaults.removeObject(forKey: "sentVoice")
     token = nil
     state = nil
     hasSentOnce = false

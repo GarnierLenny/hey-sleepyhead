@@ -35,8 +35,7 @@ struct HomeView: View {
                 Spacer()
                 CircleIcon(symbol: "gearshape", label: "Settings", fill: Palette.ground) { showSettings = true }
               }
-              PartnerRow(model: model, partner: partner, ring: sent(state) != nil).padding(.top, 20)
-              moment(state, partner).padding(.top, 24)
+              moment(state, partner).padding(.top, 28)
               mornings(state, partner)
               askRow(state, partner)
               Spacer(minLength: 24)
@@ -64,7 +63,7 @@ struct HomeView: View {
         }
       }
       .tint(Palette.violet)
-      .sheet(item: $recording) { request in RecordSheet(model: model, partner: partner, saved: request.saved) }
+      .sheet(item: $recording) { request in RecordSheet(model: model, partner: partner, saved: request.saved, startMinute: request.minute, focusSay: request.focusSay) }
       .sheet(isPresented: $showSettings) { SettingsSheet(model: model) }
       .fullScreenCover(item: $clip, onDismiss: startRecordingIfAsked) { clip in
         ClipView(url: clip.url, partner: partner, repliedAt: clip.created, mine: clip.mine) {
@@ -117,109 +116,121 @@ struct HomeView: View {
   @ViewBuilder
   private func moment(_ state: PairState, _ partner: Person) -> some View {
     let name = partner.name
+    let zone = partner.timeZone
+    let face = FaceChip(name: name, image: model.replyThumbnail)
     if alarmsBlocked(state) {
       AlarmsOffCard(model: model, partner: name)
     } else if let gate = model.gate {
-      Moment(title: "\(name) isn't done with you.") {
-        let left = gate.comebacks.filter { $0 > .now }.count
-        Text(gate.next.map { "It rings again at \(Clock.time($0)), and every 3 minutes, until you type:" } ?? "Last ring. Type it to end it:")
-          .font(.body)
-          .foregroundStyle(Palette.secondary)
-        VStack(spacing: 8) {
-          Text(gate.say).font(.system(size: 34, weight: .semibold, design: .rounded)).multilineTextAlignment(.center)
-          Text("\(left) \(left == 1 ? "ring" : "rings") left · emojis count").font(.footnote).foregroundStyle(Palette.peachInk)
+      VStack(alignment: .leading, spacing: 0) {
+        SentenceLayout {
+          Words("Type")
+          Button { model.replying = gate.alarmID } label: { SayChip(say: gate.say) }.buttonStyle(Pressable())
+          if let next = gate.next {
+            Words("or it rings again in")
+            CountdownChip(to: next, fill: Palette.peach)
+          } else {
+            Words("to end it")
+          }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity)
-        .background(Palette.peach, in: RoundedRectangle(cornerRadius: 24))
-        .padding(.top, 16)
         Button {
           model.replying = gate.alarmID
         } label: {
           Label("Type it and end it", systemImage: "keyboard")
         }
         .buttonStyle(PillStyle())
-        .padding(.top, 20)
-        Caption("The camera films you typing. You choose if \(name) sees it.")
+        .padding(.top, 24)
+        Caption("Emojis count. The camera films you typing; you choose if \(name) sees it.")
       }
     } else if let morning = rangMorning {
-      Moment(title: "\(name) woke you at \(Clock.time(morning.rangAt)).") {
-        Button {
-          play(morning.voice)
-        } label: {
-          HStack(spacing: 12) {
-            Image(systemName: "play.fill")
-              .font(.footnote)
-              .foregroundStyle(Palette.peachInk)
-              .frame(width: 36, height: 36)
-              .background(Palette.ground, in: Circle())
-            Text("Hear it again").font(.body.weight(.semibold)).foregroundStyle(Palette.peachInk)
-          }
-          .padding(.leading, 8)
-          .padding(.trailing, 18)
-          .padding(.vertical, 8)
-          .background(Palette.peach, in: Capsule())
+      VStack(alignment: .leading, spacing: 0) {
+        SentenceLayout {
+          Button { path.append(.them) } label: { face }.buttonStyle(Pressable())
+          Words("woke you at \(Clock.time(morning.rangAt)) with")
+          Button { play(morning.voice) } label: { VoiceChip(duration: duration(of: morning.voice)) }.buttonStyle(Pressable())
         }
-        .buttonStyle(Pressable())
         Button {
           model.replying = morning.alarmID
         } label: {
           Label("Reply to \(name)", systemImage: "video.fill")
         }
         .buttonStyle(PillStyle())
-        .padding(.top, 20)
+        .padding(.top, 24)
         Caption("Only \(name) sees it.")
       }
     } else if let sent = sent(state) {
-      // One sentence, the countdown in the middle of it.
-      Moment(title: "Your voice wakes \(name) up in") {
-        Countdown(
-          to: sent.fireAt,
-          caption: "at \(Clock.time(sent.fireAt, in: partner.timeZone))\(Clock.sameClock(as: partner.timeZone) ? "" : " their time")")
-        Text("But \(name) doesn't know that 🤫")
-          .font(.system(size: 22, weight: .semibold, design: .rounded))
-          .foregroundStyle(Palette.ink)
-          .padding(.top, 8)
-        if let say = sent.say, !say.isEmpty {
-          VStack(alignment: .leading, spacing: 2) {
-            Text("\(name) will have to type").font(.footnote.weight(.semibold)).foregroundStyle(Palette.peachInk)
-            Text(say).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
+      let voice = model.sentVoice
+      let minute = Clock.minuteOfDay(sent.fireAt, in: zone)
+      VStack(alignment: .leading, spacing: 0) {
+        SentenceLayout {
+          Words("Your voice")
+          Menu {
+            if let voice { Button("Listen", systemImage: "play.fill") { play(SavedAlarms.shared.url(of: voice)) } }
+            Button("Record a new one", systemImage: "mic") { recording = RecordRequest(minute: minute) }
+            if !saved.all.isEmpty { Button("Pick a saved one", systemImage: "tray.full") { path.append(.them) } }
+          } label: {
+            VoiceChip(duration: voice?.duration)
           }
-          .padding(.horizontal, 16)
-          .padding(.vertical, 14)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .background(Palette.peach, in: RoundedRectangle(cornerRadius: 20))
-          .padding(.top, 16)
+          Words("wakes")
+          Button { path.append(.them) } label: { face }.buttonStyle(Pressable())
+          Words("up in")
+          Button { recording = RecordRequest(saved: voice, minute: minute) } label: { CountdownChip(to: sent.fireAt) }
+            .buttonStyle(Pressable())
+          if let say = sent.say, !say.isEmpty {
+            Words("and \(name) will have to type")
+            Button { recording = RecordRequest(saved: voice, minute: minute, focusSay: true) } label: { SayChip(say: say) }
+              .buttonStyle(Pressable())
+          }
+          Words("🤫")
         }
-        Button("Change it") { recording = RecordRequest() }
-          .buttonStyle(QuietStyle(muted: true))
-          .frame(maxWidth: .infinity)
-          .padding(.top, 4)
+        Note(presence(partner, ringsAt: sent.fireAt))
       }
     } else if let next = partner.nextMorning {
-      Moment(title: "Wake \(name) up.") {
-        let day = next.name == "Tomorrow" || next.name == "Today" ? "" : " on \(next.name)"
-        Text("\(name) wakes between \(Clock.time(next.start, in: partner.timeZone)) and \(Clock.time(next.end, in: partner.timeZone))\(day)\(Clock.sameClock(as: partner.timeZone) ? "" : ", their time"). Nothing from you yet.")
-          .font(.body)
-          .foregroundStyle(Palette.secondary)
+      VStack(alignment: .leading, spacing: 0) {
+        SentenceLayout {
+          Words("Wake")
+          Button { path.append(.them) } label: { face }.buttonStyle(Pressable())
+          Words("up \(next.name == "Today" || next.name == "Tomorrow" ? next.name.lowercased() : "on " + next.name) between")
+          Button { path.append(.them) } label: {
+            Chip { Text("\(Clock.time(next.start, in: zone)) and \(Clock.time(next.end, in: zone))").monospacedDigit() }
+          }
+          .buttonStyle(Pressable())
+        }
         Button {
           recording = RecordRequest()
         } label: {
           Label("Record \(name)'s alarm", systemImage: "mic.fill")
         }
         .buttonStyle(PillStyle())
-        .padding(.top, 20)
+        .padding(.top, 24)
         if !saved.all.isEmpty {
           Button("or send a saved one · \(saved.all.count)") { path.append(.them) }
             .buttonStyle(QuietStyle(muted: true))
             .frame(maxWidth: .infinity)
+        } else {
+          Note(presence(partner, ringsAt: nil)).frame(maxWidth: .infinity, alignment: .center)
         }
       }
     } else {
-      Moment(title: "\(name) is off for now.") {
-        Text("Every one of \(name)'s mornings is switched off. Nothing to set.").font(.body).foregroundStyle(Palette.secondary)
+      SentenceLayout {
+        Button { path.append(.them) } label: { face }.buttonStyle(Pressable())
+        Words("has every morning off for now.")
       }
     }
+  }
+
+  /// "Rings at 6:25 their time, 1:55 for you. It's 18:42 for Sam, awake ☀️"
+  private func presence(_ partner: Person, ringsAt: Date?) -> String {
+    let now = "It's \(partner.presence().replacingOccurrences(of: " there · ", with: " for \(partner.name), "))"
+    guard let ringsAt else { return now }
+    let rings =
+      Clock.sameClock(as: partner.timeZone)
+      ? "Rings at \(Clock.time(ringsAt))." : "Rings at \(Clock.time(ringsAt, in: partner.timeZone)) their time, \(Clock.time(ringsAt)) for you."
+    return "\(rings) \(now)"
+  }
+
+  /// How long a voice file lasts, for its chip.
+  private func duration(of url: URL) -> TimeInterval? {
+    (try? AVAudioPlayer(contentsOf: url)).map(\.duration)
   }
 
   // MARK: The mornings together
@@ -312,27 +323,6 @@ struct HomeView: View {
 
 // MARK: Home's pieces
 
-/// Them: face, name, and what their clock says.
-struct PartnerRow: View {
-  let model: AppModel
-  let partner: Person
-  var ring = false
-
-  var body: some View {
-    HStack(spacing: 14) {
-      Avatar(name: partner.name, image: model.replyThumbnail, size: 64, ring: ring)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(partner.name).font(.system(size: 22, weight: .semibold)).foregroundStyle(Palette.ink)
-        TimelineView(.everyMinute) { context in
-          Text(partner.presence(at: context.date)).font(.body).foregroundStyle(Palette.secondary)
-        }
-      }
-      Spacer(minLength: 0)
-    }
-    .accessibilityElement(children: .combine)
-  }
-}
-
 /// A title, then whatever belongs under it.
 struct Moment<Content: View>: View {
   let title: String
@@ -344,6 +334,15 @@ struct Moment<Content: View>: View {
       VStack(alignment: .leading, spacing: 0) { content }.padding(.top, 8)
     }
     .transition(.step)
+  }
+}
+
+/// A small line under the sentence, aligned with it.
+struct Note: View {
+  let text: String
+  init(_ text: String) { self.text = text }
+  var body: some View {
+    Text(text).font(.footnote).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 14)
   }
 }
 

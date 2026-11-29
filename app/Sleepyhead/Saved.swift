@@ -26,17 +26,20 @@ final class SavedAlarms {
 
   func url(of alarm: SavedAlarm) -> URL { folder.appending(path: alarm.file) }
 
-  func add(voice: URL, duration: TimeInterval, say: String) {
+  @discardableResult
+  func add(voice: URL, duration: TimeInterval, say: String) -> SavedAlarm? {
     let id = UUID()
     let file = "\(id.uuidString.prefix(8)).caf"
     do {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       try FileManager.default.copyItem(at: voice, to: folder.appending(path: file))
     } catch {
-      return  // keeping a copy is a nicety: the alarm itself was already sent
+      return nil  // keeping a copy is a nicety: the alarm itself was already sent
     }
-    all.insert(SavedAlarm(id: id, file: file, created: .now, duration: duration, say: say), at: 0)
+    let alarm = SavedAlarm(id: id, file: file, created: .now, duration: duration, say: say)
+    all.insert(alarm, at: 0)
     save()
+    return alarm
   }
 
   func delete(_ alarm: SavedAlarm) {

@@ -6,12 +6,18 @@ import SwiftUI
 struct RecordRequest: Identifiable {
   let id = UUID()
   var saved: SavedAlarm?
+  /// Start on this minute (theirs, after midnight) instead of a random one.
+  var minute: Int?
+  /// Open with the sentence field ready to type in.
+  var focusSay = false
 }
 
 struct RecordSheet: View {
   let model: AppModel
   let partner: Person
   var saved: SavedAlarm?
+  var startMinute: Int?
+  var focusSay = false
 
   /// What will be sent: a new recording, or a saved one.
   private struct Voice: Equatable {
@@ -105,11 +111,18 @@ struct RecordSheet: View {
     ready = true
     if let morning {
       let low = lowest(morning)
-      minute = Double(Int.random(in: low...max(low, morning.window.end)))
+      let high = max(low, morning.window.end)
+      minute = Double(startMinute.map { min(max($0, low), high) } ?? Int.random(in: low...high))
     }
     if let saved {
       voice = Voice(url: SavedAlarms.shared.url(of: saved), duration: saved.duration, savedOn: saved.created)
       say = saved.say
+    }
+    if focusSay {
+      Task {
+        try? await Task.sleep(for: .milliseconds(500))  // after the sheet has slid up
+        sayFocused = true
+      }
     }
   }
 
@@ -344,7 +357,9 @@ struct RecordSheet: View {
     Task {
       do {
         // A new recording is kept for another night; a saved one already is.
-        try await model.send(voice: voice.url, at: at, say: cleanSay, saveAs: voice.savedOn == nil ? voice.duration : nil)
+        try await model.send(
+          voice: voice.url, at: at, say: cleanSay, saveAs: voice.savedOn == nil ? voice.duration : nil,
+          reusing: voice.savedOn == nil ? nil : saved)
         sentAt = at
       } catch {
         problem = error.localizedDescription  // the voice and the minute stay: fix and send again

@@ -270,7 +270,7 @@ struct SamView: View {
     .navigationTitle("\(name)'s mornings")
     .navigationBarTitleDisplayMode(.inline)
     .sheet(item: $recording) { request in
-      RecordSheet(model: model, partner: partner, saved: request.saved)
+      RecordSheet(model: model, partner: partner, saved: request.saved, startMinute: request.minute, focusSay: request.focusSay)
     }
     .onDisappear { player?.stop() }
   }
