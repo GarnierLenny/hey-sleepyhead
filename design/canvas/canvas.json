@@ -7,7 +7,7 @@
  "title": "Hey Sleepyhead design",
  "launch": {
   "view": "canvas",
-  "page": "twosides"
+  "page": "person"
  },
  "pages": [
   {
@@ -33,6 +33,10 @@
   {
    "id": "twosides",
    "name": "Two sides: you and Sam"
+  },
+  {
+   "id": "person",
+   "name": "Sam first"
   }
  ],
  "boards": {
@@ -411,6 +415,70 @@
    "h": 844,
    "title": "7 \u00b7 Waking up: the emoji hunt",
    "page": "twosides"
+  },
+  "PFHome.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "1 \u00b7 Tonight: wake Sam up",
+   "page": "person"
+  },
+  "PFSet.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "2 \u00b7 Sent: sealed",
+   "page": "person"
+  },
+  "PFMorning.dc.html": {
+   "x": 940,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "3 \u00b7 Your morning: Sam woke you",
+   "page": "person"
+  },
+  "PFBack.dc.html": {
+   "x": 1410,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "4 \u00b7 You pressed Stop",
+   "page": "person"
+  },
+  "PFWall.dc.html": {
+   "x": 0,
+   "y": 1200,
+   "w": 390,
+   "h": 844,
+   "title": "5 \u00b7 The wall of mornings",
+   "page": "person"
+  },
+  "PFSent.dc.html": {
+   "x": 470,
+   "y": 1200,
+   "w": 390,
+   "h": 844,
+   "title": "6 \u00b7 The peak after Send",
+   "page": "person"
+  },
+  "PFReply.dc.html": {
+   "x": 940,
+   "y": 1200,
+   "w": 390,
+   "h": 844,
+   "title": "7 \u00b7 The peak: their reply",
+   "page": "person"
+  },
+  "PFNight.dc.html": {
+   "x": 1410,
+   "y": 1200,
+   "w": 390,
+   "h": 844,
+   "title": "8 \u00b7 At night (dark)",
+   "page": "person"
   }
  },
  "order": [
@@ -461,7 +529,15 @@
   "TSDay.dc.html",
   "TSSam.dc.html",
   "TSUse.dc.html",
-  "TSEmoji.dc.html"
+  "TSEmoji.dc.html",
+  "PFHome.dc.html",
+  "PFSet.dc.html",
+  "PFMorning.dc.html",
+  "PFBack.dc.html",
+  "PFWall.dc.html",
+  "PFSent.dc.html",
+  "PFReply.dc.html",
+  "PFNight.dc.html"
  ],
  "notes": {
   "title": {
@@ -731,6 +807,54 @@
    "page": "alarmlist",
    "fill": "gray",
    "text": "Replaced by the page \"Two sides: you and Sam\" (29 Nov)."
+  },
+  "ptitle1": {
+   "x": 0,
+   "y": -300,
+   "text": "Home leads with Sam",
+   "kind": "title1",
+   "maxW": 1800,
+   "page": "person"
+  },
+  "ptitle2": {
+   "x": 0,
+   "y": 960,
+   "text": "The mornings, and the two peaks",
+   "kind": "title1",
+   "maxW": 1800,
+   "page": "person"
+  },
+  "pwhy": {
+   "x": 1880,
+   "y": 0,
+   "w": 390,
+   "page": "person",
+   "fill": "purple",
+   "text": "Why: the app was a scheduler with no one in it. Now Sam is the first thing you see: a face (the latest reply's first frame, an initial before the first one) and Sam's time, live (\"2:31 a.m. there, asleep\"). One sentence says where things stand, one button says what to do. Below, the mornings you've had together. Your own range folds into one quiet row; the day-by-day screen stays one tap away."
+  },
+  "pdiet": {
+   "x": 1880,
+   "y": 420,
+   "w": 390,
+   "page": "person",
+   "fill": "orange",
+   "text": "The diet. Four sizes: 34 (Fredoka, one per screen), 22, 17, 13. Two weights: 600 and 400. Violet only on the one action and Sam's ring when your voice is waiting. A warm peach for the feelings: the sentence, \"hear it again\". No uppercase labels, no boxes in boxes, no rule under every screen. Faces here are line-drawn stand-ins for real reply frames."
+  },
+  "ppeaks": {
+   "x": 1880,
+   "y": 1200,
+   "w": 390,
+   "page": "person",
+   "fill": "purple",
+   "text": "The two peaks. After Send: your voice lands on Sam's face, \"Sealed until 6:26.\", the sentence, Done. No permission card there any more (asks move to the quiet row on Home). Their reply arrives full screen: their face, \"Sam is up \u2600\ufe0f\", what they typed with the typo, Save, Share, and your turn."
+  },
+  "plater": {
+   "x": 1880,
+   "y": 1600,
+   "w": 390,
+   "page": "person",
+   "fill": "gray",
+   "text": "Unchanged: the record sheet, your mornings day by day, the typing screen. They get the same diet (sizes, colour, no uppercase labels) when built."
   }
  },
  "designSystems": []

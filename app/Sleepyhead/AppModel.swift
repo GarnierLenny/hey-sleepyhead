@@ -92,6 +92,10 @@ final class AppModel {
   private(set) var hasLastVoice = false
   private(set) var replyThumbnail: UIImage?
   private var thumbnailFor: String?
+  /// Every reply sent to me, newest first: the wall of mornings.
+  private(set) var replies: [ReplyRef] = []
+  /// First frames of replies, by reply id.
+  private(set) var thumbnails: [String: UIImage] = [:]
 
   /// The alarm's second button asked for the reply or typing screen. Safe to call from both sides of the race:
   /// the button's own code, and the app coming forward.
@@ -151,6 +155,7 @@ final class AppModel {
       self.state = state
       error = nil
       if state.partner != nil { await Scheduler.sync(state: state, token: token) }
+      await loadReplies(token: token, latest: state.reply)
     } catch let e as ApiError where e.code == "unauthorized" {
       forget()  // the pair was deleted from the other phone
     } catch {
@@ -241,14 +246,43 @@ final class AppModel {
     }
     guard thumbnailFor != reply.id else { return }
     thumbnailFor = reply.id
-    replyThumbnail = nil
-    guard let file = try? await downloadReply(reply) else { return }
-    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
-    generator.appliesPreferredTrackTransform = true
-    generator.maximumSize = CGSize(width: 400, height: 400)
-    if let frame = try? await generator.image(at: CMTime(seconds: 0.5, preferredTimescale: 600)).image {
-      replyThumbnail = UIImage(cgImage: frame)
+    replyThumbnail = await thumbnail(for: reply)
+  }
+
+  /// The wall of mornings. An older server has no list: then it's just the latest reply.
+  private func loadReplies(token: String, latest: ReplyRef?) async {
+    if let data = try? await Api.request("GET", "replies", token: token), let list: ReplyList = try? Api.decode(data) {
+      replies = list.replies
+    } else {
+      replies = latest.map { [$0] } ?? []
     }
+  }
+
+  /// A reply's first frame, kept in memory and in Caches so a clip is downloaded once.
+  // ponytail: each frame costs one clip download; serve small thumbnails from the server if the wall gets long.
+  func thumbnail(for reply: ReplyRef) async -> UIImage? {
+    if let image = thumbnails[reply.id] { return image }
+    let file = URL.cachesDirectory.appending(path: "thumb-\(reply.id.prefix(8)).jpg")
+    if let image = UIImage(contentsOfFile: file.path) {
+      thumbnails[reply.id] = image
+      return image
+    }
+    guard let clip = try? await downloadReply(reply) else { return nil }
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: clip))
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: 480, height: 480)
+    guard let frame = try? await generator.image(at: CMTime(seconds: 0.5, preferredTimescale: 600)).image else { return nil }
+    let image = UIImage(cgImage: frame)
+    try? image.jpegData(compressionQuality: 0.8)?.write(to: file)
+    thumbnails[reply.id] = image
+    return image
+  }
+
+  /// Their newest reply, once, if it arrived in the last 12 hours and hasn't been shown: it opens full screen.
+  func takeNewReply() -> ReplyRef? {
+    guard let reply = state?.reply, defaults.string(forKey: "seenReply") != reply.id else { return nil }
+    defaults.set(reply.id, forKey: "seenReply")
+    return Date.now.timeIntervalSince(reply.created) < 12 * 3600 ? reply : nil
   }
 
   func unpair() async {
@@ -273,6 +307,9 @@ final class AppModel {
     setup = .done
     replyThumbnail = nil
     thumbnailFor = nil
+    replies = []
+    thumbnails = [:]
+    defaults.removeObject(forKey: "seenReply")
     reloadLocal()
   }
 

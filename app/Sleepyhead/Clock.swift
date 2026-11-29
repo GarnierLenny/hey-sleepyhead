@@ -44,6 +44,18 @@ enum Clock {
     return calendar
   }
 
+  /// Minutes after midnight on that date, in `zone`.
+  static func minuteOfDay(_ date: Date, in zone: TimeZone) -> Int {
+    let parts = calendar(zone).dateComponents([.hour, .minute], from: date)
+    return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+  }
+
+  /// "in 3 h 55 min", "in 12 min".
+  static func countdown(to date: Date, now: Date = .now) -> String {
+    let minutes = max(0, Int(date.timeIntervalSince(now) / 60))
+    return minutes < 60 ? "in \(minutes) min" : "in \(minutes / 60) h \(minutes % 60) min"
+  }
+
   /// 0 for Monday … 6 for Sunday, on that date in `zone`.
   static func weekday(of date: Date, in zone: TimeZone) -> Int {
     (calendar(zone).component(.weekday, from: date) + 5) % 7

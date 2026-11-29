@@ -373,7 +373,7 @@ struct SentView: View {
   }
 }
 
-// MARK: Their reply to you, then your turn
+// MARK: Their reply to you, full screen, then your turn
 
 struct ClipView: View {
   let url: URL
@@ -381,57 +381,90 @@ struct ClipView: View {
   let repliedAt: Date?
   /// Closes the clip and opens the recorder.
   let recordNow: () -> Void
+  @State private var saved = false
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
     let name = partner.name
-    Screen {
-      HStack {
-        CircleIcon(symbol: "xmark", label: "Close") { dismiss() }
-        Spacer()
-        ShareLink(item: url) {
-          Image(systemName: "square.and.arrow.up")
-            .font(.system(size: 16, weight: .bold))
-            .foregroundStyle(Palette.ink)
-            .frame(width: 44, height: 44)
-            .background(Palette.lavender, in: Circle())
-        }
-        .accessibilityLabel("Save or share this clip")
-      }
+    ZStack {
+      Color.black.ignoresSafeArea()
       LoopingClip(url: url)
-        .aspectRatio(9 / 16, contentMode: .fit)  // the whole clip: captions sit near its top and bottom
-        .frame(maxHeight: 400)
-        .clipShape(RoundedRectangle(cornerRadius: 26))
-        .frame(maxWidth: .infinity)
-        .padding(.top, 12)
+        .ignoresSafeArea()
         .accessibilityLabel("\(name)'s reply")
-      Display("\(name) woke up to you.", size: 30).padding(.top, 16)
-      if let repliedAt {
-        Lead(
-          Clock.sameClock(as: partner.timeZone)
-            ? "At \(Clock.time(repliedAt))." : "At \(Clock.time(repliedAt, in: partner.timeZone)), \(name)'s time."
-        )
-        .padding(.top, 6)
-      }
+      LinearGradient(
+        stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .clear, location: 0.28),
+                .init(color: .clear, location: 0.6), .init(color: .black.opacity(0.7), location: 1)],
+        startPoint: .top, endPoint: .bottom
+      )
+      .ignoresSafeArea()
+      .allowsHitTesting(false)
 
-      HStack(spacing: 16) {
-        Button(action: recordNow) { Ball(size: 72) }
-          .buttonStyle(Pressable(scale: 0.93, bouncy: true))
-          .accessibilityLabel("Record \(name)'s alarm for tomorrow")
-        VStack(alignment: .leading, spacing: 4) {
-          Text("Your turn.").font(.system(.title2, design: .rounded, weight: .semibold)).foregroundStyle(Palette.ink)
-          Text("Wake \(name) up tomorrow. \(name) will never see it coming.")
-            .font(.subheadline)
-            .foregroundStyle(Palette.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: 12) {
+          Button {
+            dismiss()
+          } label: {
+            Image(systemName: "xmark")
+              .font(.system(size: 16, weight: .bold))
+              .foregroundStyle(.white)
+              .frame(width: 44, height: 44)
+              .background(.white.opacity(0.2), in: Circle())
+          }
+          .buttonStyle(Pressable(scale: 0.92))
+          .accessibilityLabel("Close")
+          VStack(alignment: .leading, spacing: 1) {
+            Text("\(name) is up ☀️").font(.system(size: 22, weight: .semibold, design: .rounded))
+            if let repliedAt {
+              Text(Clock.sameClock(as: partner.timeZone) ? "at \(Clock.time(repliedAt))" : "\(Clock.time(repliedAt, in: partner.timeZone)) their time")
+                .font(.footnote)
+                .opacity(0.85)
+            }
+          }
+          .foregroundStyle(.white)
+          Spacer()
         }
+        Spacer()
+        HStack(spacing: 10) {
+          Button {
+            UISaveVideoAtPathToSavedPhotosAlbum(url.path, nil, nil, nil)
+            withAnimation(.settle) { saved = true }
+          } label: {
+            Label(saved ? "Saved" : "Save", systemImage: saved ? "checkmark" : "arrow.down.to.line")
+              .contentTransition(.symbolEffect(.replace))
+              .frame(maxWidth: .infinity, minHeight: 48)
+          }
+          .sensoryFeedback(.success, trigger: saved)
+          ShareLink(item: url) {
+            Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 48)
+          }
+        }
+        .font(.body.weight(.semibold))
+        .foregroundStyle(.white)
+        .buttonStyle(GlassPill())
+        Button(action: recordNow) {
+          Label("Your turn: wake \(name) tomorrow", systemImage: "mic.fill")
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Color(hex: 0x17132A))
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(.white, in: Capsule())
+        }
+        .buttonStyle(Pressable())
+        .padding(.top, 10)
       }
-      .padding(18)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 26))
-      .padding(.top, 22)
-    } footer: {
-      Button("Not now") { dismiss() }.buttonStyle(QuietStyle(muted: true))
+      .padding(.horizontal, 20)
+      .padding(.top, 8)
+      .padding(.bottom, 12)
     }
+    .preferredColorScheme(.dark)
+  }
+}
+
+/// A see-through pill for buttons laid over a video.
+struct GlassPill: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .background(.white.opacity(configuration.isPressed ? 0.3 : 0.2), in: Capsule())
+      .scaleEffect(configuration.isPressed ? 0.97 : 1)
+      .animation(.press, value: configuration.isPressed)
   }
 }

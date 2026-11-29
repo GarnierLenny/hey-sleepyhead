@@ -1,7 +1,8 @@
 import AVFoundation
 import SwiftUI
 
-// Home: your side and their side, the same two cards every time. Each opens its own screen.
+// Home leads with them: their face, their clock, where things stand in one sentence, one thing to do. Below, the
+// mornings you've had together. Your own range is one quiet row.
 
 struct Clip: Identifiable {
   let url: URL
@@ -18,7 +19,7 @@ struct HomeView: View {
   @State private var player: AVAudioPlayer?
   @State private var saved = SavedAlarms.shared
 
-  enum Side: Hashable { case you, them }
+  enum Side: Hashable { case you, them, mornings }
 
   var body: some View {
     if let state = model.state, let partner = state.partner {
@@ -31,12 +32,12 @@ struct HomeView: View {
                 Spacer()
                 CircleIcon(symbol: "gearshape", label: "Settings") { showSettings = true }
               }
-              topLine(state, partner).padding(.top, 14)
-              youCard(state, partner).padding(.top, 14)
-              theirCard(state, partner).padding(.top, 12)
+              PartnerRow(model: model, partner: partner, ring: sent(state) != nil).padding(.top, 20)
+              moment(state, partner).padding(.top, 24)
+              mornings(state, partner)
               askRow(state, partner)
               Spacer(minLength: 24)
-              replyStrip(state, partner)
+              quietRow(state, partner)
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
@@ -53,21 +54,30 @@ struct HomeView: View {
           switch side {
           case .you: YouView(model: model)
           case .them: SamView(model: model, partner: partner)
+          case .mornings: MorningsView(model: model, partner: partner) { open($0) }
           }
         }
       }
       .tint(Palette.violet)
       .sheet(item: $recording) { request in RecordSheet(model: model, partner: partner, saved: request.saved) }
       .sheet(isPresented: $showSettings) { SettingsSheet(model: model) }
-      .sheet(item: $clip, onDismiss: startRecordingIfAsked) { clip in
+      .fullScreenCover(item: $clip, onDismiss: startRecordingIfAsked) { clip in
         ClipView(url: clip.url, partner: partner, repliedAt: state.reply?.created) {
           recordAfterClip = true
           self.clip = nil
         }
       }
-      .task(id: state.reply?.id) { await model.loadReplyThumbnail() }
-      .sensoryFeedback(.impact(weight: .medium), trigger: recording?.id) { _, new in new != nil }
+      .task(id: state.reply?.id) {
+        await model.loadReplyThumbnail()
+        // Their newest reply opens full screen, once.
+        if let reply = model.takeNewReply() { open(reply) }
+      }
+      .sensoryFeedback(.impact(weight: .medium), trigger: recording?.id) { (_: UUID?, new: UUID?) -> Bool in new != nil }
     }
+  }
+
+  private func open(_ reply: ReplyRef) {
+    Task { if let url = try? await model.downloadReply(reply) { clip = Clip(url: url) } }
   }
 
   private func startRecordingIfAsked() {
@@ -77,11 +87,13 @@ struct HomeView: View {
     }
   }
 
+  private func sent(_ state: PairState) -> AlarmRef? { state.sent.flatMap { $0.fireAt > .now ? $0 : nil } }
+
   /// Everything that adds, removes or reshapes a block on Home.
   private func layoutKey(_ state: PairState) -> [Bool] {
     [
       alarmsBlocked(state), model.notifications == .notDetermined, model.camera == .notDetermined, model.morning != nil,
-      model.hasReplied, state.sent != nil, state.incoming != nil, state.reply != nil, model.replyThumbnail != nil,
+      model.hasReplied, state.sent != nil, state.incoming != nil, state.reply != nil, model.replies.isEmpty,
       model.gate != nil, state.sent?.doneAt != nil,
     ]
   }
@@ -93,211 +105,147 @@ struct HomeView: View {
 
   private var rangMorning: AppModel.Morning? { model.hasReplied ? nil : model.morning }
 
-  // MARK: The line on top
-
-  private func topLine(_ state: PairState, _ partner: Person) -> some View {
-    let me = state.me
-    let line: String
-    var color = Palette.secondary
-    if model.gate != nil {
-      line = "\(partner.name) isn't done with you."
-      color = Palette.violetText
-    } else if rangMorning != nil {
-      line = "Good morning."
-    } else if alarmsBlocked(state) {
-      line = "Nothing will ring tomorrow."
-      color = Palette.ink
-    } else if let morning = me.nextMorning {
-      // Roughly, never the minute: that's their secret.
-      line =
-        state.incoming.map { $0.fireAt > .now } == true
-        ? "Your alarm rings \(Clock.roughly(until: morning.start, in: me.timeZone))."
-        : "Your backup rings \(Clock.roughly(until: morning.end, in: me.timeZone))."
-    } else {
-      line = "Every morning is off."
-    }
-    return Text(line).font(.headline).foregroundStyle(color).contentTransition(.opacity)
-  }
-
-  // MARK: Your card
+  // MARK: Where things stand, and the one thing to do
 
   @ViewBuilder
-  private func youCard(_ state: PairState, _ partner: Person) -> some View {
+  private func moment(_ state: PairState, _ partner: Person) -> some View {
     let name = partner.name
     if alarmsBlocked(state) {
       AlarmsOffCard(model: model, partner: name)
     } else if let gate = model.gate {
-      VStack(alignment: .leading, spacing: 0) {
-        HStack {
-          Overline("You · \(name) isn't done")
-          Spacer()
-          Tag(text: "Rings again", symbol: "alarm")
+      Moment(title: "\(name) isn't done with you.") {
+        let left = gate.comebacks.filter { $0 > .now }.count
+        Text(gate.next.map { "It rings again at \(Clock.time($0)), and every 3 minutes, until you type:" } ?? "Last ring. Type it to end it:")
+          .font(.body)
+          .foregroundStyle(Palette.secondary)
+        VStack(spacing: 8) {
+          Text(gate.say).font(.system(size: 34, weight: .semibold, design: .rounded)).multilineTextAlignment(.center)
+          Text("\(left) \(left == 1 ? "ring" : "rings") left · emojis count").font(.footnote).foregroundStyle(Palette.peachInk)
         }
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-          Text(gate.next.map { Clock.time($0) } ?? "Last ring")
-            .font(.system(size: 50, weight: .semibold, design: .rounded))
-            .monospacedDigit()
-            .foregroundStyle(Palette.violetText)
-          let left = gate.comebacks.filter { $0 > .now }.count
-          Text(left == 1 ? "1 ring left" : "\(left) rings left").font(.subheadline).foregroundStyle(Palette.secondary)
-        }
-        .padding(.top, 10)
-        Text("Until you type “\(gate.say)”.").font(.subheadline).foregroundStyle(Palette.ink).padding(.top, 6)
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .background(Palette.peach, in: RoundedRectangle(cornerRadius: 24))
+        .padding(.top, 16)
         Button {
           model.replying = gate.alarmID
         } label: {
           Label("Type it and end it", systemImage: "keyboard")
         }
         .buttonStyle(PillStyle())
-        .padding(.top, 14)
+        .padding(.top, 20)
+        Caption("The camera films you typing. You choose if \(name) sees it.")
       }
-      .card(border: Palette.violet, width: 2)
     } else if let morning = rangMorning {
-      VStack(alignment: .leading, spacing: 0) {
-        NavigationLink(value: Side.you) {
-          HStack {
-            Overline("You · this morning")
-            Spacer()
-            Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Palette.secondary)
-          }
-          .frame(minHeight: 28)
-          .contentShape(Rectangle())
-        }
-        .buttonStyle(Pressable(scale: 0.98))
-        .accessibilityLabel("Your mornings")
-        HStack(spacing: 12) {
-          Text(Clock.time(morning.rangAt))
-            .font(.system(size: 50, weight: .semibold, design: .rounded))
-            .monospacedDigit()
-            .foregroundStyle(Palette.ink)
-          Text("\(name) woke you.").font(.subheadline).foregroundStyle(Palette.secondary)
-          Spacer(minLength: 0)
-          Button {
-            play(morning.voice)
-          } label: {
+      Moment(title: "\(name) woke you at \(Clock.time(morning.rangAt)).") {
+        Button {
+          play(morning.voice)
+        } label: {
+          HStack(spacing: 12) {
             Image(systemName: "play.fill")
-              .foregroundStyle(Palette.violetText)
-              .frame(width: 44, height: 44)
+              .font(.footnote)
+              .foregroundStyle(Palette.peachInk)
+              .frame(width: 36, height: 36)
               .background(Palette.ground, in: Circle())
+            Text("Hear it again").font(.body.weight(.semibold)).foregroundStyle(Palette.peachInk)
           }
-          .buttonStyle(Pressable(scale: 0.92))
-          .accessibilityLabel("Hear \(name)'s message again")
+          .padding(.leading, 8)
+          .padding(.trailing, 18)
+          .padding(.vertical, 8)
+          .background(Palette.peach, in: Capsule())
         }
-        .padding(.top, 10)
+        .buttonStyle(Pressable())
         Button {
           model.replying = morning.alarmID
         } label: {
           Label("Reply to \(name)", systemImage: "video.fill")
         }
         .buttonStyle(PillStyle())
-        .padding(.top, 14)
+        .padding(.top, 20)
+        Caption("Only \(name) sees it.")
       }
-      .card(Palette.lavender, border: .clear)
-    } else {
-      NavigationLink(value: Side.you) {
-        VStack(alignment: .leading, spacing: 0) {
-          HStack {
-            Overline("You · wake me between")
-            Spacer()
-            Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Palette.secondary)
+    } else if let sent = sent(state) {
+      Moment(title: "Sealed. 🤫") {
+        Text("Your voice wakes \(name) at \(Clock.time(sent.fireAt, in: partner.timeZone))\(Clock.sameClock(as: partner.timeZone) ? "" : " their time"). That's \(Clock.countdown(to: sent.fireAt)).")
+          .font(.body)
+          .foregroundStyle(Palette.secondary)
+        if let say = sent.say, !say.isEmpty {
+          VStack(alignment: .leading, spacing: 2) {
+            Text("\(name) has to type").font(.footnote.weight(.semibold)).foregroundStyle(Palette.peachInk)
+            Text(say).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
           }
-          if let next = state.me.nextMorning {
-            RangeText(window: next.window, zone: state.me.timeZone).padding(.top, 10)
-            HStack {
-              Text(next.name).font(.subheadline).foregroundStyle(Palette.ink)
-              Spacer()
-              if let incoming = state.incoming, incoming.fireAt > .now {
-                Tag(text: "\(name) set it", symbol: "lock.fill")
-              } else {
-                Tag(text: "Backup only", muted: true)
-              }
-            }
-            .padding(.top, 12)
-          } else {
-            Text("Off").font(.system(size: 50, weight: .semibold, design: .rounded)).foregroundStyle(Palette.secondary.opacity(0.45)).padding(.top, 10)
-            Text("Every day is off. Tap to turn one on.").font(.subheadline).foregroundStyle(Palette.secondary).padding(.top, 6)
-          }
-          Divider().overlay(Palette.border).padding(.top, 12)
-          DayDots(days: state.me.days).padding(.top, 12)
+          .padding(.horizontal, 16)
+          .padding(.vertical, 14)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(Palette.peach, in: RoundedRectangle(cornerRadius: 20))
+          .padding(.top, 16)
         }
-        .card()
+        Button("Change it") { recording = RecordRequest() }
+          .buttonStyle(QuietStyle(muted: true))
+          .frame(maxWidth: .infinity)
+          .padding(.top, 4)
       }
-      .buttonStyle(Pressable(scale: 0.98))
-      .accessibilityHint("Change when you wake up, day by day")
+    } else if let next = partner.nextMorning {
+      Moment(title: "Wake \(name) up.") {
+        let day = next.name == "Tomorrow" || next.name == "Today" ? "" : " on \(next.name)"
+        Text("\(name) wakes between \(Clock.time(next.start, in: partner.timeZone)) and \(Clock.time(next.end, in: partner.timeZone))\(day)\(Clock.sameClock(as: partner.timeZone) ? "" : ", their time"). Nothing from you yet.")
+          .font(.body)
+          .foregroundStyle(Palette.secondary)
+        Button {
+          recording = RecordRequest()
+        } label: {
+          Label("Record \(name)'s alarm", systemImage: "mic.fill")
+        }
+        .buttonStyle(PillStyle())
+        .padding(.top, 20)
+        if !saved.all.isEmpty {
+          Button("or send a saved one · \(saved.all.count)") { path.append(.them) }
+            .buttonStyle(QuietStyle(muted: true))
+            .frame(maxWidth: .infinity)
+        }
+      }
+    } else {
+      Moment(title: "\(name) is off for now.") {
+        Text("Every one of \(name)'s mornings is switched off. Nothing to set.").font(.body).foregroundStyle(Palette.secondary)
+      }
     }
   }
 
-  // MARK: Their card
+  // MARK: The mornings together
 
   @ViewBuilder
-  private func theirCard(_ state: PairState, _ partner: Person) -> some View {
-    let name = partner.name
-    let zone = partner.timeZone
-    let sent = state.sent.flatMap { $0.fireAt > .now ? $0 : nil }
-    VStack(alignment: .leading, spacing: 0) {
-      NavigationLink(value: Side.them) {
-        VStack(alignment: .leading, spacing: 0) {
-          HStack {
-            Overline("\(name) · wakes between")
-            Spacer()
-            Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Palette.secondary)
+  private func mornings(_ state: PairState, _ partner: Person) -> some View {
+    let sealed = sent(state).map { Clock.time($0.fireAt, in: partner.timeZone) }
+    if !model.replies.isEmpty || sealed != nil {
+      VStack(alignment: .leading, spacing: 12) {
+        HStack(alignment: .firstTextBaseline) {
+          Text("Mornings").font(.system(size: 22, weight: .semibold))
+          Spacer()
+          if !model.replies.isEmpty {
+            Button("See all") { path.append(.mornings) }.buttonStyle(QuietStyle(muted: true))
           }
-          if let next = partner.nextMorning {
-            RangeText(window: next.window, zone: zone).padding(.top, 10)
-            HStack(alignment: .center) {
-              VStack(alignment: .leading, spacing: 1) {
-                Text(next.name + (Clock.sameClock(as: zone) ? "" : ", their time")).font(.subheadline).foregroundStyle(Palette.ink)
-                if !Clock.sameClock(as: zone) {
-                  Text("\(Clock.time(next.start)) to \(Clock.time(next.end)) for you").font(.footnote).foregroundStyle(Palette.secondary)
-                }
+        }
+        ScrollView(.horizontal) {
+          HStack(spacing: 10) {
+            if let sealed { SealedTile(time: sealed) }
+            ForEach(model.replies.prefix(10)) { reply in
+              Button {
+                open(reply)
+              } label: {
+                MorningTile(model: model, reply: reply, zone: partner.timeZone)
               }
-              Spacer()
-              if sent != nil { Tag(text: "Set", symbol: "checkmark") } else { Tag(text: "Not set", muted: true) }
+              .buttonStyle(Pressable(scale: 0.96))
             }
-            .padding(.top, 12)
-          } else {
-            Text("\(name) has every day off.").font(.headline).foregroundStyle(Palette.ink).padding(.top, 10)
           }
+          .padding(.horizontal, 20)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
+        .scrollIndicators(.hidden)
+        .padding(.horizontal, -20)
       }
-      .buttonStyle(Pressable(scale: 0.98))
-
-      if let sent {
-        VStack(alignment: .leading, spacing: 3) {
-          Label("Rings at \(Clock.time(sent.fireAt, in: zone)) with your voice", systemImage: "play.fill")
-            .font(.subheadline.weight(.bold))
-            .foregroundStyle(Palette.violetText)
-          if let say = sent.say, !say.isEmpty {
-            Text("Type it: “\(say)”").font(.footnote).foregroundStyle(Palette.secondary)
-          }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 16))
-        .padding(.top, 12)
-      } else if partner.nextMorning != nil {
-        HStack(spacing: 10) {
-          Button {
-            recording = RecordRequest()
-          } label: {
-            Label("Record", systemImage: "mic.fill")
-          }
-          .buttonStyle(PillStyle())
-          if !saved.all.isEmpty {
-            Button("Saved · \(saved.all.count)") { path.append(.them) }
-              .buttonStyle(PillStyle(prominent: false))
-              .frame(maxWidth: 150)
-          }
-        }
-        .padding(.top, 14)
-      }
+      .padding(.top, 32)
     }
-    .card()
   }
 
-  // MARK: One ask at a time, each with its reason
+  // MARK: One ask at a time, quietly
 
   @ViewBuilder
   private func askRow(_ state: PairState, _ partner: Person) -> some View {
@@ -308,61 +256,37 @@ struct HomeView: View {
         symbol: "bell", title: "Get \(partner.name)'s alarm on time.",
         detail: "A notification lets your phone set it the moment it's recorded.", action: "Turn on"
       ) { await model.askNotifications() }
+      .padding(.top, 24)
     } else if model.camera == .notDetermined, let incoming = state.incoming, incoming.fireAt > .now {
-      AskRow(
-        symbol: "video", title: "Replying uses your camera.", detail: "Allow it now, not half asleep.", action: "Allow"
-      ) { await model.askCamera() }
+      AskRow(symbol: "video", title: "Replying uses your camera.", detail: "Allow it now, not half asleep.", action: "Allow") {
+        await model.askCamera()
+      }
+      .padding(.top, 24)
     }
   }
 
-  // MARK: Their reply to you
+  // MARK: The other side, in one quiet row
 
   @ViewBuilder
-  private func replyStrip(_ state: PairState, _ partner: Person) -> some View {
-    if let reply = state.reply {
-      Button {
-        Task { if let url = try? await model.downloadReply(reply) { clip = Clip(url: url) } }
-      } label: {
-        HStack(spacing: 14) {
-          Group {
-            if let face = model.replyThumbnail {
-              Image(uiImage: face).resizable().scaledToFill()
-            } else {
-              CameraStandIn.room
-            }
-          }
-          .frame(width: 52, height: 68)
-          .clipShape(RoundedRectangle(cornerRadius: 12))
-          .accessibilityHidden(true)
-          VStack(alignment: .leading, spacing: 3) {
-            Text("\(partner.name) woke up to you").font(.callout.weight(.semibold)).foregroundStyle(Palette.ink)
-            Text("\(Clock.time(reply.created, in: partner.timeZone)) \(partner.name)'s time")
-              .font(.subheadline)
-              .foregroundStyle(Palette.secondary)
-          }
-          Spacer(minLength: 0)
-          Image(systemName: "play.fill")
-            .foregroundStyle(Palette.violetText)
-            .frame(width: 44, height: 44)
-            .background(Palette.lavender, in: Circle())
-        }
-        .padding(10)
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Palette.border))
-      }
-      .buttonStyle(Pressable(scale: 0.98))
-      .accessibilityLabel("Watch \(partner.name)'s reply")
-    } else if let done = state.sent?.doneAt {
-      // They typed the sentence but kept the clip: at least you know it worked.
-      Label("\(partner.name) typed it at \(Clock.time(done, in: partner.timeZone)). They're up.", systemImage: "checkmark.circle")
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(Palette.ink)
-        .frame(maxWidth: .infinity)
+  private func quietRow(_ state: PairState, _ partner: Person) -> some View {
+    let name = partner.name
+    if alarmsBlocked(state) {
+      EmptyView()  // the card above already says nothing will ring
+    } else if model.gate != nil || rangMorning != nil {
+      // Your morning has the stage: their alarm waits down here.
+      QuietRow(
+        icon: "🎙", title: sent(state) == nil ? "\(name)'s alarm · not set" : "\(name)'s alarm · sealed",
+        detail: sent(state) == nil ? "Record it tonight, or send a saved one." : "Your voice wakes \(name) next."
+      ) { path.append(.them) }
+    } else if let next = state.me.nextMorning {
+      let set = state.incoming.map { $0.fireAt > .now } ?? false
+      QuietRow(
+        icon: set ? "🔒" : "⏰",
+        title: "Your alarm · \(next.name.lowercased()) \(Clock.time(next.start)) to \(Clock.time(next.end))",
+        detail: set ? "\(name) set it. You find out when it rings." : "Nothing from \(name) yet: your backup rings at \(Clock.time(next.end))."
+      ) { path.append(.you) }
     } else {
-      Text("\(partner.name)'s replies show up here.")
-        .font(.subheadline)
-        .foregroundStyle(Palette.secondary)
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
+      QuietRow(icon: "⏰", title: "Your alarm · every day is off", detail: "Tap to turn a morning on.") { path.append(.you) }
     }
   }
 
@@ -371,6 +295,77 @@ struct HomeView: View {
     try? AVAudioSession.sharedInstance().setActive(true)
     player = try? AVAudioPlayer(contentsOf: url)
     player?.play()
+  }
+}
+
+// MARK: Home's pieces
+
+/// Them: face, name, and what their clock says.
+struct PartnerRow: View {
+  let model: AppModel
+  let partner: Person
+  var ring = false
+
+  var body: some View {
+    HStack(spacing: 14) {
+      Avatar(name: partner.name, image: model.replyThumbnail, size: 64, ring: ring)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(partner.name).font(.system(size: 22, weight: .semibold)).foregroundStyle(Palette.ink)
+        TimelineView(.everyMinute) { context in
+          Text(partner.presence(at: context.date)).font(.body).foregroundStyle(Palette.secondary)
+        }
+      }
+      Spacer(minLength: 0)
+    }
+    .accessibilityElement(children: .combine)
+  }
+}
+
+/// A title, then whatever belongs under it.
+struct Moment<Content: View>: View {
+  let title: String
+  @ViewBuilder var content: Content
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Display(title, size: 34)
+      VStack(alignment: .leading, spacing: 0) { content }.padding(.top, 8)
+    }
+    .transition(.step)
+  }
+}
+
+struct Caption: View {
+  let text: String
+  init(_ text: String) { self.text = text }
+  var body: some View {
+    Text(text).font(.footnote).foregroundStyle(Palette.secondary).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 12)
+  }
+}
+
+/// The other side of things, in one line you can tap.
+struct QuietRow: View {
+  let icon: String
+  let title: String
+  let detail: String
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 12) {
+        Text(icon).font(.body)
+        VStack(alignment: .leading, spacing: 1) {
+          Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+          Text(detail).font(.footnote).foregroundStyle(Palette.secondary)
+        }
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary.opacity(0.6))
+      }
+      .padding(.horizontal, 16)
+      .padding(.vertical, 14)
+      .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 20))
+    }
+    .buttonStyle(Pressable(scale: 0.98))
   }
 }
 
@@ -432,10 +427,9 @@ struct AskRow: View {
       Button(action) { Task { await run() } }.buttonStyle(SmallPillStyle())
     }
     .padding(.vertical, 10)
-    .padding(.leading, 14)
+    .padding(.leading, 16)
     .padding(.trailing, 10)
-    .overlay(RoundedRectangle(cornerRadius: 22).stroke(Palette.border))
-    .padding(.top, 10)
+    .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 20))
   }
 }
 

@@ -40,6 +40,9 @@ enum Palette {
   static let ringTint = Color(hex: 0x7C55F2)
   /// The reply screen's surround: warm white in both themes, it is the light for your face.
   static let warm = Color(hex: 0xFFF6EC)
+  /// The warm second colour, for what's felt rather than done: their sentence, their voice again.
+  static let peach = Color(light: 0xFFF1E4, dark: 0x2A1D16)
+  static let peachInk = Color(light: 0x8A4B22, dark: 0xFFC9A3)
 }
 
 // MARK: Motion
@@ -183,8 +186,8 @@ struct Display: View {
 struct Wordmark: View {
   var body: some View {
     Text("hey sleepyhead")
-      .font(.system(.title2, design: .rounded, weight: .semibold))
-      .foregroundStyle(Palette.violetText)
+      .font(.system(size: 22, weight: .semibold, design: .rounded))
+      .foregroundStyle(Palette.ink)
       .accessibilityLabel("Hey Sleepyhead")
   }
 }
@@ -464,5 +467,36 @@ extension View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .background(fill, in: RoundedRectangle(cornerRadius: 26))
       .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(border, lineWidth: width))
+  }
+}
+
+// MARK: Faces
+
+/// Their face: the first frame of their latest reply, or their initial on a warm room before the first one.
+struct Avatar: View {
+  let name: String
+  var image: UIImage?
+  var size: CGFloat = 64
+  /// A violet ring: your voice is waiting for them.
+  var ring = false
+
+  var body: some View {
+    ZStack {
+      if let image {
+        Image(uiImage: image).resizable().scaledToFill()
+      } else {
+        CameraStandIn.room
+        Text(String(name.prefix(1)).uppercased())
+          .font(.system(size: size * 0.42, weight: .semibold, design: .rounded))
+          .foregroundStyle(.white)
+      }
+    }
+    .frame(width: size, height: size)
+    .clipShape(Circle())
+    .padding(ring ? 3 : 0)
+    .background(Palette.ground, in: Circle())
+    .padding(ring ? 3 : 0)
+    .background(ring ? Palette.violet : .clear, in: Circle())
+    .accessibilityHidden(true)
   }
 }

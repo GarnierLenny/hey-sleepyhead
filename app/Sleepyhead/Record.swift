@@ -71,7 +71,7 @@ struct RecordSheet: View {
   private var content: some View {
       ZStack {
         if let sentAt {
-          NightEnd(model: model, partner: partner, fireAt: sentAt, say: cleanSay) { dismiss() }.transition(.step)
+          NightEnd(model: model, partner: partner, fireAt: sentAt, say: cleanSay, savedNew: voice?.savedOn == nil) { dismiss() }.transition(.step)
         } else if let morning {
           form(morning).transition(.step)
         } else {
@@ -358,81 +358,87 @@ struct RecordSheet: View {
   }
 }
 
-// MARK: 3 · The ending, and one ask for tomorrow
+// MARK: 3 · The peak after Send: your voice lands on their face
 
 struct NightEnd: View {
   let model: AppModel
   let partner: Person
   let fireAt: Date
   var say = ""
+  /// A new recording was kept on this phone.
+  var savedNew = false
   let done: () -> Void
+  @State private var landed = UIAccessibility.isReduceMotionEnabled
 
   var body: some View {
     let name = partner.name
     let zone = partner.timeZone
-    Screen {
-      CheckBadge().padding(.top, 40).accessibilityLabel("Sent")
-      Display(Text("\(name) wakes up to you at \(Text(Clock.time(fireAt, in: zone)).foregroundStyle(Palette.violetText))."))
-        .padding(.top, 22)
-      Text("\(name) has no idea.")
-        .font(.system(.title2, design: .rounded, weight: .medium))
-        .foregroundStyle(Palette.secondary)
-        .padding(.top, 10)
-      Lead(
-        (say.isEmpty ? "" : "And has to type “\(say)” to make it stop. ")
-          + (Clock.sameClock(as: zone) ? "" : "That's \(Clock.time(fireAt)) for you. ")
-          + "Changed your mind? Record again any time before it rings."
-      )
-      .padding(.top, 8)
-
-      // One ask at most, the one that matters most for tomorrow morning.
-      if model.alarms != .authorized {
-        askCard(
-          symbol: "bell", title: "Now your side.",
-          detail: "\(name) can wake you too. Allow alarms so their voice rings, even on silent. Without this, nothing rings on your phone.",
-          action: model.alarms == .notDetermined ? "Allow alarms" : "Open Settings"
-        ) {
-          if model.alarms == .notDetermined { await model.askAlarms() } else { AppModel.openSettings() }
-        }
-      } else if model.camera == .notDetermined {
-        askCard(
-          symbol: "video", title: "When it's your morning",
-          detail: "You can answer \(name) on camera, half asleep. Only \(name) sees it. Allow the camera now so the morning has no pop-up.",
-          action: "Allow camera"
-        ) { await model.askCamera() }
+    VStack(spacing: 0) {
+      Spacer()
+      ZStack {
+        Circle()
+          .fill(RadialGradient(colors: [Palette.violet.opacity(0.28), .clear], center: .center, startRadius: 10, endRadius: 120))
+          .frame(width: 240, height: 240)
+          .scaleEffect(landed ? 1 : 0.6)
+        Avatar(name: name, image: model.replyThumbnail, size: 132, ring: true)
+        VoiceBubble()
+          .offset(x: landed ? 70 : 150, y: landed ? -52 : -170)
+          .scaleEffect(landed ? 1 : 0.7)
+          .opacity(landed ? 1 : 0)
+        Text("🤫")
+          .font(.system(size: 34))
+          .offset(x: -66, y: 58)
+          .scaleEffect(landed ? 1 : 0.3)
+          .opacity(landed ? 1 : 0)
       }
-    } footer: {
-      Button("Done", action: done).buttonStyle(PillStyle(prominent: false))
+      .accessibilityHidden(true)
+      Text("Sealed until \(Clock.time(fireAt, in: zone)).")
+        .font(.system(size: 34, weight: .semibold, design: .rounded))
+        .multilineTextAlignment(.center)
+        .foregroundStyle(Palette.ink)
+        .padding(.top, 28)
+        .accessibilityAddTraits(.isHeader)
+      Text("\(name) has no idea." + (Clock.sameClock(as: zone) ? "" : " That's \(Clock.time(fireAt)) for you."))
+        .font(.body)
+        .foregroundStyle(Palette.secondary)
+        .multilineTextAlignment(.center)
+        .padding(.top, 8)
+      if !say.isEmpty {
+        Text("To stop it: “\(say)”")
+          .font(.footnote.weight(.semibold))
+          .foregroundStyle(Palette.peachInk)
+          .padding(.horizontal, 16)
+          .padding(.vertical, 10)
+          .background(Palette.peach, in: Capsule())
+          .padding(.top, 20)
+      }
+      Spacer()
+      Button("Done", action: done).buttonStyle(PillStyle())
+      Caption(savedNew ? "Saved, to send again another night." : "Changed your mind? Record again any time before it rings.")
+    }
+    .padding(.horizontal, 20)
+    .padding(.bottom, 16)
+    .frame(maxWidth: .infinity)
+    .background(Palette.ground)
+    .toolbar(.hidden, for: .navigationBar)
+    .onAppear {
+      guard !landed else { return }
+      withAnimation(.spring(duration: 0.7, bounce: 0.35).delay(0.15)) { landed = true }
     }
   }
+}
 
-  private func askCard(symbol: String, title: String, detail: String, action: String, run: @escaping () async -> Void) -> some View {
-    VStack(alignment: .leading, spacing: 14) {
-      HStack(alignment: .top, spacing: 14) {
-        Image(systemName: symbol)
-          .font(.title3)
-          .foregroundStyle(Palette.violet)
-          .frame(width: 44, height: 44)
-          .background(Palette.lavender, in: Circle())
-          .accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: 4) {
-          Text(title).font(.headline).foregroundStyle(Palette.ink)
-          Text(detail).font(.subheadline).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
-        }
+/// Your voice, as a little bubble of bars.
+struct VoiceBubble: View {
+  var body: some View {
+    HStack(spacing: 3) {
+      ForEach([8.0, 16, 22, 12, 18, 10], id: \.self) { height in
+        Capsule().fill(Palette.violet).frame(width: 3, height: height)
       }
-      Button {
-        Task { await run() }
-      } label: {
-        Text(action)
-          .font(.callout.weight(.bold))
-          .foregroundStyle(Palette.onViolet)
-          .frame(maxWidth: .infinity, minHeight: 48)
-          .background(Palette.violet, in: Capsule())
-      }
-      .buttonStyle(Pressable())
     }
-    .padding(18)
-    .overlay(RoundedRectangle(cornerRadius: 26).stroke(Palette.border))
-    .padding(.top, 26)
+    .padding(.horizontal, 12)
+    .frame(height: 40)
+    .background(Palette.ground, in: Capsule())
+    .shadow(color: Palette.ink.opacity(0.18), radius: 10, y: 6)
   }
 }

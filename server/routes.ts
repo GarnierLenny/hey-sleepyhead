@@ -21,6 +21,7 @@ import { cleanSay } from "./say.ts";
 //   GET /alarm?id=                  the voice, for the two of them.
 //   POST /reply?alarmId=            body: the reply clip (.mp4). Goes to whoever recorded that alarm.
 //   GET /reply?id=                  the clip, for the two of them.
+//   GET /replies                    the replies sent to me, newest first (60 at most), with when their alarm rang.
 
 type Handler = (req: Request) => Promise<Response>;
 
@@ -216,6 +217,13 @@ const sendReply = authed("reply", async (req, me) => {
   return json({ id });
 });
 
+const listReplies = authed("replies", async (_req, me) => {
+  const replies = await sql`select r.id, r.alarm_id as "alarmId", r.created, a.fire_at as "fireAt"
+    from replies r left join alarms a on a.id = r.alarm_id
+    where r.to_member = ${me.id} order by r.created desc limit 60`;
+  return json({ replies });
+});
+
 const getReply = authed("clip", async (req, me) => {
   const [r] = await sql`select video from replies where id = ${param(req, "id")} and (to_member = ${me.id} or from_member = ${me.id})`;
   if (!r) return json({ code: "not_found" }, 404);
@@ -235,4 +243,5 @@ export const routes: Record<string, Handler> = {
   "POST /done": done,
   "POST /reply": sendReply,
   "GET /reply": getReply,
+  "GET /replies": listReplies,
 };
