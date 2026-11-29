@@ -50,6 +50,9 @@ struct ReplyRef: Codable, Equatable, Identifiable {
   var created: Date
   /// When the alarm it answers rang (GET /replies only).
   var fireAt: Date?
+  /// My own reply, my face (GET /replies only). Otherwise theirs.
+  var fromMe: Bool?
+  var mine: Bool { fromMe == true }
 }
 
 /// GET /replies

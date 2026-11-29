@@ -6,6 +6,8 @@ import SwiftUI
 struct MorningTile: View {
   let model: AppModel
   let reply: ReplyRef
+  /// Their name: the tile says whose face it is.
+  let name: String
   let zone: TimeZone
   var width: CGFloat = 104
 
@@ -23,8 +25,13 @@ struct MorningTile: View {
       .overlay(LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom))
       .overlay(alignment: .bottomLeading) {
         VStack(alignment: .leading, spacing: 0) {
-          Text(reply.created.formatted(.dateTime.weekday(.abbreviated).day())).font(.footnote.weight(.semibold))
-          Text(Clock.time(reply.created, in: zone)).font(.footnote).opacity(0.85)
+          Text(reply.mine ? "You" : name).font(.footnote.weight(.semibold))
+          // Each face in its own clock: theirs in their time zone, yours in yours.
+          Text("\(reply.created.formatted(.dateTime.weekday(.abbreviated).day())) · \(Clock.time(reply.created, in: reply.mine ? .current : zone))")
+            .font(.footnote)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .opacity(0.85)
         }
         .foregroundStyle(.white)
         .padding(10)
@@ -32,7 +39,7 @@ struct MorningTile: View {
       .clipShape(RoundedRectangle(cornerRadius: 20))
     .task(id: reply.id) { _ = await model.thumbnail(for: reply) }
     .accessibilityElement()
-    .accessibilityLabel("Their reply, \(reply.created.formatted(date: .complete, time: .shortened))")
+    .accessibilityLabel("\(reply.mine ? "Your" : "\(name)'s") morning, \(reply.created.formatted(date: .complete, time: .shortened))")
   }
 }
 
@@ -67,7 +74,8 @@ struct MorningsView: View {
 
   /// How fast they answered the alarm at their best, when the server says when it rang.
   private var fastest: String? {
-    let seconds = model.replies.compactMap { reply in reply.fireAt.map { reply.created.timeIntervalSince($0) } }.filter { $0 > 0 }.min()
+    let seconds = model.replies.filter { !$0.mine }.compactMap { reply in reply.fireAt.map { reply.created.timeIntervalSince($0) } }
+      .filter { $0 > 0 }.min()
     guard let seconds else { return nil }
     return seconds < 120 ? "\(Int(seconds)) s" : "\(Int(seconds / 60)) min"
   }
@@ -78,7 +86,7 @@ struct MorningsView: View {
         Display("Mornings with \(partner.name)", size: 34)
         Text(
           "\(model.replies.count) \(model.replies.count == 1 ? "morning" : "mornings")"
-            + (fastest.map { " · fastest answer \($0) after the alarm" } ?? "")
+            + (fastest.map { " · \(partner.name)'s fastest: \($0) after the alarm" } ?? "")
         )
         .font(.body)
         .foregroundStyle(Palette.secondary)
@@ -89,14 +97,14 @@ struct MorningsView: View {
             Button {
               open(reply)
             } label: {
-              MorningTile(model: model, reply: reply, zone: partner.timeZone, width: 110)
+              MorningTile(model: model, reply: reply, name: partner.name, zone: partner.timeZone, width: 110)
             }
             .buttonStyle(Pressable(scale: 0.96))
           }
         }
         .padding(.top, 20)
         if model.replies.isEmpty {
-          Text("Every morning \(partner.name) answers you lands here.")
+          Text("Every morning one of you answers the other lands here.")
             .font(.body)
             .foregroundStyle(Palette.secondary)
             .padding(.top, 16)

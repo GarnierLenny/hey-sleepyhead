@@ -21,7 +21,8 @@ import { cleanSay } from "./say.ts";
 //   GET /alarm?id=                  the voice, for the two of them.
 //   POST /reply?alarmId=            body: the reply clip (.mp4). Goes to whoever recorded that alarm.
 //   GET /reply?id=                  the clip, for the two of them.
-//   GET /replies                    the replies sent to me, newest first (60 at most), with when their alarm rang.
+//   GET /replies                    our mornings: replies sent both ways, newest first (60 at most), each with when its
+//                                   alarm rang and fromMe (my own face) or not (theirs).
 
 type Handler = (req: Request) => Promise<Response>;
 
@@ -218,9 +219,10 @@ const sendReply = authed("reply", async (req, me) => {
 });
 
 const listReplies = authed("replies", async (_req, me) => {
-  const replies = await sql`select r.id, r.alarm_id as "alarmId", r.created, a.fire_at as "fireAt"
+  const replies = await sql`select r.id, r.alarm_id as "alarmId", r.created, a.fire_at as "fireAt",
+      r.from_member = ${me.id} as "fromMe"
     from replies r left join alarms a on a.id = r.alarm_id
-    where r.to_member = ${me.id} order by r.created desc limit 60`;
+    where r.to_member = ${me.id} or r.from_member = ${me.id} order by r.created desc limit 60`;
   return json({ replies });
 });
 

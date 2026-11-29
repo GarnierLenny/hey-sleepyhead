@@ -379,6 +379,8 @@ struct ClipView: View {
   let url: URL
   let partner: Person
   let repliedAt: Date?
+  /// My own morning, my face: then the words are about me.
+  var mine = false
   /// Closes the clip and opens the recorder.
   let recordNow: () -> Void
   @State private var saved = false
@@ -413,11 +415,15 @@ struct ClipView: View {
           .buttonStyle(Pressable(scale: 0.92))
           .accessibilityLabel("Close")
           VStack(alignment: .leading, spacing: 1) {
-            Text("\(name) is up ☀️").font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text(mine ? "You, waking up to \(name)" : "\(name) is up ☀️").font(.system(size: 22, weight: .semibold, design: .rounded))
             if let repliedAt {
-              Text(Clock.sameClock(as: partner.timeZone) ? "at \(Clock.time(repliedAt))" : "\(Clock.time(repliedAt, in: partner.timeZone)) their time")
-                .font(.footnote)
-                .opacity(0.85)
+              Text(
+                mine || Clock.sameClock(as: partner.timeZone)
+                  ? repliedAt.formatted(.dateTime.weekday(.wide).hour().minute())
+                  : "\(repliedAt.formatted(.dateTime.weekday(.wide))) \(Clock.time(repliedAt, in: partner.timeZone)) their time"
+              )
+              .font(.footnote)
+              .opacity(0.85)
             }
           }
           .foregroundStyle(.white)

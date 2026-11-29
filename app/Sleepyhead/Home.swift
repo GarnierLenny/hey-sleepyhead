@@ -6,6 +6,9 @@ import SwiftUI
 
 struct Clip: Identifiable {
   let url: URL
+  var created: Date?
+  /// My own reply, not theirs.
+  var mine = false
   var id: URL { url }
 }
 
@@ -64,7 +67,7 @@ struct HomeView: View {
       .sheet(item: $recording) { request in RecordSheet(model: model, partner: partner, saved: request.saved) }
       .sheet(isPresented: $showSettings) { SettingsSheet(model: model) }
       .fullScreenCover(item: $clip, onDismiss: startRecordingIfAsked) { clip in
-        ClipView(url: clip.url, partner: partner, repliedAt: state.reply?.created) {
+        ClipView(url: clip.url, partner: partner, repliedAt: clip.created, mine: clip.mine) {
           recordAfterClip = true
           self.clip = nil
         }
@@ -79,7 +82,9 @@ struct HomeView: View {
   }
 
   private func open(_ reply: ReplyRef) {
-    Task { if let url = try? await model.downloadReply(reply) { clip = Clip(url: url) } }
+    Task {
+      if let url = try? await model.downloadReply(reply) { clip = Clip(url: url, created: reply.created, mine: reply.mine) }
+    }
   }
 
   private func startRecordingIfAsked() {
@@ -233,7 +238,7 @@ struct HomeView: View {
               Button {
                 open(reply)
               } label: {
-                MorningTile(model: model, reply: reply, zone: partner.timeZone)
+                MorningTile(model: model, reply: reply, name: partner.name, zone: partner.timeZone)
               }
               .buttonStyle(Pressable(scale: 0.96))
             }
