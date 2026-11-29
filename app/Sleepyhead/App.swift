@@ -44,6 +44,10 @@ struct RootView: View {
   private let model = AppModel.shared
   @Environment(\.scenePhase) private var scenePhase
   @AppStorage(Appearance.key) private var appearance = Appearance.system.rawValue
+  /// The first real screen has shown: from then on, moving between screens animates.
+  @State private var settled = false
+  /// The loading spinner waits a beat, so a quick launch never flashes it.
+  @State private var showSpinner = false
 
   private enum Route { case onboarding, loading, wakeTime, alarms, invite, waiting, home }
   private var route: Route {
@@ -69,7 +73,7 @@ struct RootView: View {
       case .home: HomeView(model: model).transition(.step)
       case .loading:
         VStack(spacing: 16) {
-          ProgressView()
+          ProgressView().opacity(showSpinner ? 1 : 0)
           if let error = model.error {
             Text(error).multilineTextAlignment(.center).foregroundStyle(Palette.secondary)
             Button("Try again") { Task { await model.refresh() } }.buttonStyle(SmallPillStyle())
@@ -77,9 +81,20 @@ struct RootView: View {
         }
         .padding(24)
         .transition(.opacity)
+        .task {
+          try? await Task.sleep(for: .milliseconds(600))
+          showSpinner = true
+        }
       }
     }
-    .animation(.settle, value: route)
+    // On launch the first screen just appears: only Home's sentence moves. A slide here as well, under the
+    // sentence's own entrance, read as the whole screen shaking.
+    .animation(settled ? .settle : nil, value: route)
+    .task(id: route) {
+      guard route != .loading, !settled else { return }
+      try? await Task.sleep(for: .milliseconds(100))
+      settled = true
+    }
     // The pair is on: the one moment of setup worth feeling.
     .sensoryFeedback(trigger: route) { old, new in new == .home && old != .loading ? .success : nil }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
