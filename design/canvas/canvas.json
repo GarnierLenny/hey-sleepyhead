@@ -7,7 +7,7 @@
  "title": "Hey Sleepyhead design",
  "launch": {
   "view": "canvas",
-  "page": "typeit"
+  "page": "twosides"
  },
  "pages": [
   {
@@ -25,6 +25,14 @@
   {
    "id": "typeit",
    "name": "Type it to stop it"
+  },
+  {
+   "id": "alarmlist",
+   "name": "Home like an alarm app"
+  },
+  {
+   "id": "twosides",
+   "name": "Two sides: you and Sam"
   }
  ],
  "boards": {
@@ -275,6 +283,134 @@
    "h": 844,
    "title": "If you pressed Stop \u00b7 it comes back",
    "page": "typeit"
+  },
+  "ALTonight.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "1 \u00b7 Tonight: Sam set yours, yours isn't sent",
+   "page": "alarmlist"
+  },
+  "ALSet.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "2 \u00b7 Both alarms set",
+   "page": "alarmlist"
+  },
+  "ALEmpty.dc.html": {
+   "x": 940,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "3 \u00b7 Nothing from Sam yet",
+   "page": "alarmlist"
+  },
+  "ALMorning.dc.html": {
+   "x": 1410,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "4 \u00b7 The morning after",
+   "page": "alarmlist"
+  },
+  "ALBack.dc.html": {
+   "x": 1880,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "5 \u00b7 You pressed Stop: it comes back",
+   "page": "alarmlist"
+  },
+  "ALOff.dc.html": {
+   "x": 2350,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "6 \u00b7 Alarms are off",
+   "page": "alarmlist"
+  },
+  "ALSheet.dc.html": {
+   "x": 940,
+   "y": 1200,
+   "w": 390,
+   "h": 844,
+   "title": "9 \u00b7 Ready to send",
+   "page": "alarmlist"
+  },
+  "ALSheetRec.dc.html": {
+   "x": 470,
+   "y": 1200,
+   "w": 390,
+   "h": 844,
+   "title": "8 \u00b7 Recording, inside the sheet",
+   "page": "alarmlist"
+  },
+  "ALSheetNew.dc.html": {
+   "x": 0,
+   "y": 1200,
+   "w": 390,
+   "h": 844,
+   "title": "7 \u00b7 Sam's alarm: one sheet, opened",
+   "page": "alarmlist"
+  },
+  "TSHome.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "1 \u00b7 Home: you, and Sam",
+   "page": "twosides"
+  },
+  "TSHomeMorning.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "2 \u00b7 Home, the morning after",
+   "page": "twosides"
+  },
+  "TSYou.dc.html": {
+   "x": 0,
+   "y": 1200,
+   "w": 390,
+   "h": 844,
+   "title": "3 \u00b7 Your side: a range per day",
+   "page": "twosides"
+  },
+  "TSDay.dc.html": {
+   "x": 470,
+   "y": 1200,
+   "w": 390,
+   "h": 844,
+   "title": "4 \u00b7 Editing one day",
+   "page": "twosides"
+  },
+  "TSSam.dc.html": {
+   "x": 0,
+   "y": 2400,
+   "w": 390,
+   "h": 844,
+   "title": "5 \u00b7 Sam's side: next morning, saved alarms",
+   "page": "twosides"
+  },
+  "TSUse.dc.html": {
+   "x": 470,
+   "y": 2400,
+   "w": 390,
+   "h": 844,
+   "title": "6 \u00b7 A saved alarm, its sentence, ideas",
+   "page": "twosides"
+  },
+  "TSEmoji.dc.html": {
+   "x": 940,
+   "y": 2400,
+   "w": 390,
+   "h": 844,
+   "title": "7 \u00b7 Waking up: the emoji hunt",
+   "page": "twosides"
   }
  },
  "order": [
@@ -309,7 +445,23 @@
   "RingGate.dc.html",
   "TypeIt.dc.html",
   "TypeItReview.dc.html",
-  "HomeGate.dc.html"
+  "HomeGate.dc.html",
+  "ALTonight.dc.html",
+  "ALSet.dc.html",
+  "ALEmpty.dc.html",
+  "ALMorning.dc.html",
+  "ALBack.dc.html",
+  "ALOff.dc.html",
+  "ALSheet.dc.html",
+  "ALSheetRec.dc.html",
+  "ALSheetNew.dc.html",
+  "TSHome.dc.html",
+  "TSHomeMorning.dc.html",
+  "TSYou.dc.html",
+  "TSDay.dc.html",
+  "TSSam.dc.html",
+  "TSUse.dc.html",
+  "TSEmoji.dc.html"
  ],
  "notes": {
   "title": {
@@ -459,6 +611,126 @@
    "page": "typeit",
    "fill": "gray",
    "text": "The clip as Maya gets it: her sentence on top, your typing below, appearing letter by letter as you typed it, with her voice underneath."
+  },
+  "atitle": {
+   "x": 0,
+   "y": -300,
+   "text": "Home, like an alarm app",
+   "kind": "title1",
+   "maxW": 2740,
+   "page": "alarmlist"
+  },
+  "atitle2": {
+   "x": 0,
+   "y": 960,
+   "text": "Setting Sam's alarm, in one sheet",
+   "kind": "title1",
+   "maxW": 2740,
+   "page": "alarmlist"
+  },
+  "awhy": {
+   "x": 2820,
+   "y": 0,
+   "w": 390,
+   "page": "alarmlist",
+   "fill": "purple",
+   "text": "Why: every alarm app opens on the time, big, in a list that never changes shape. Ours opened on a sentence and rearranged itself five ways. Now Home is always the same two rows, yours and theirs. Only what's inside a row changes: sealed, rang, coming back, off."
+  },
+  "asecret": {
+   "x": 2820,
+   "y": 300,
+   "w": 390,
+   "page": "alarmlist",
+   "fill": "orange",
+   "text": "The line on top says \"in about 7 hours\", never a minute: the minute is Sam's secret. Your row shows the window (6:00\u20136:30), and tapping it changes your wake time, which leaves Settings."
+  },
+  "atoggle": {
+   "x": 2820,
+   "y": 560,
+   "w": 390,
+   "page": "alarmlist",
+   "fill": "gray",
+   "text": "No on/off toggle on the rows: skipping a morning isn't a feature yet. If people ask for it, the toggle goes on your row."
+  },
+  "akept": {
+   "x": 1410,
+   "y": 1200,
+   "w": 390,
+   "page": "alarmlist",
+   "fill": "gray",
+   "text": "One sheet like Clock's Add Alarm: the minute, your voice, the sentence, Send. Recording happens inside the sheet (the rest dims). Unchanged: the ringing, the typing screen, the reply camera and both endings."
+  },
+  "ttitle1": {
+   "x": 0,
+   "y": -300,
+   "text": "Home: your side and Sam's side",
+   "kind": "title1",
+   "maxW": 1800,
+   "page": "twosides"
+  },
+  "ttitle2": {
+   "x": 0,
+   "y": 960,
+   "text": "Your side: when you wake up",
+   "kind": "title1",
+   "maxW": 1800,
+   "page": "twosides"
+  },
+  "ttitle3": {
+   "x": 0,
+   "y": 2160,
+   "text": "Sam's side: what wakes Sam up",
+   "kind": "title1",
+   "maxW": 1800,
+   "page": "twosides"
+  },
+  "thome": {
+   "x": 940,
+   "y": 0,
+   "w": 390,
+   "page": "twosides",
+   "fill": "purple",
+   "text": "Two doors, the same two every time. Yours: the range you set and what tomorrow holds (Sam set it, backup only, off). Sam's: Sam's range in Sam's time, then Record or Saved. Tapping a card opens its side. The states drawn on the page before (rang, coming back, alarms off) live inside your card."
+  },
+  "tyou": {
+   "x": 940,
+   "y": 1200,
+   "w": 390,
+   "page": "twosides",
+   "fill": "purple",
+   "text": "You set a range per day: from, to, and on or off. Sam picks the exact minute inside it. \"Same on: weekdays / every day\" saves setting Monday to Friday five times. A range lasts 15 minutes to 3 hours. On a day that's off nothing rings, and Sam sees \"Off on Sunday, next one Monday\"."
+  },
+  "tsam": {
+   "x": 1410,
+   "y": 2400,
+   "w": 390,
+   "page": "twosides",
+   "fill": "purple",
+   "text": "Saved alarms live on this phone: every recording is kept by itself, newest first, swipe to delete. Use brings its sentence, which you can edit. Ideas are ready-made sentences; Alex is your name, filled in."
+  },
+  "temoji": {
+   "x": 1410,
+   "y": 2720,
+   "w": 390,
+   "page": "twosides",
+   "fill": "orange",
+   "text": "Sentence rules: 40 characters and 3 emojis at most. Letters forgive (capitals, accents, punctuation, spaces). Emojis must be the exact ones, in order: \ud83c\udf1e is not \u2600\ufe0f. The emoji keyboard's search is the hunt, and it's on camera."
+  },
+  "tlater": {
+   "x": 1410,
+   "y": 3040,
+   "w": 390,
+   "page": "twosides",
+   "fill": "gray",
+   "text": "Later: background music under the voice, and customizing the alarm."
+  },
+  "tsuper": {
+   "x": 0,
+   "y": 3400,
+   "w": 860,
+   "page": "alarmlist",
+   "fill": "gray",
+   "text": "Replaced by the page \"Two sides: you and Sam\" (29 Nov)."
   }
  },
  "designSystems": []

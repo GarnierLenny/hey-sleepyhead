@@ -378,3 +378,91 @@ struct VoiceCard: View {
     .accessibilityElement(children: .combine)
   }
 }
+
+// MARK: Alarm pieces
+
+/// A wake range written like a clock: "6:00 to 6:30", the times big, the "to" small.
+struct RangeText: View {
+  let window: Window
+  let zone: TimeZone
+  var size: CGFloat = 50
+  var color: Color = Palette.ink
+
+  var body: some View {
+    let from = Clock.time(minute: window.start, in: zone), to = Clock.time(minute: window.end, in: zone)
+    Text("\(from)\(Text(" to ").font(.system(size: size * 0.42, weight: .regular, design: .rounded)).foregroundStyle(Palette.secondary.opacity(0.7)))\(to)")
+      .font(.system(size: size, weight: .semibold, design: .rounded))
+      .tracking(-0.5)
+      .monospacedDigit()
+      .foregroundStyle(color)
+      .lineLimit(1)
+      .minimumScaleFactor(0.6)
+      .accessibilityLabel("\(from) to \(to)")
+  }
+}
+
+/// The seven days, Monday first, lit when they ring.
+struct DayDots: View {
+  let days: [Window?]
+
+  var body: some View {
+    HStack(spacing: 4) {
+      ForEach(0..<7, id: \.self) { i in
+        let on = days.indices.contains(i) && days[i] != nil
+        Text(String(Clock.dayNames[i].prefix(1)))
+          .font(.caption2.weight(.bold))
+          .foregroundStyle(on ? Palette.onViolet : Palette.secondary.opacity(0.6))
+          .frame(width: 24, height: 24)
+          .background(on ? Palette.violet : Palette.lavender, in: Circle())
+      }
+    }
+    .accessibilityElement()
+    .accessibilityLabel(
+      "Rings on " + (0..<7).filter { days.indices.contains($0) && days[$0] != nil }.map { Clock.dayNames[$0] }.formatted())
+  }
+}
+
+/// A small status label on a card.
+struct Tag: View {
+  let text: String
+  var symbol: String?
+  var muted = false
+  /// On a lavender card: a white chip, so it still reads as one.
+  var onTint = false
+
+  var body: some View {
+    Label {
+      Text(text)
+    } icon: {
+      if let symbol { Image(systemName: symbol) }
+    }
+    .labelStyle(.titleAndIcon)
+    .font(.caption.weight(.bold))
+    .foregroundStyle(muted ? Palette.secondary : Palette.violetText)
+    .padding(.horizontal, 10)
+    .frame(minHeight: 26)
+    .background(onTint ? Palette.ground : muted ? Palette.border.opacity(0.6) : Palette.lavender, in: Capsule())
+    .fixedSize()
+  }
+}
+
+/// The small capitalised line naming a card or a section.
+struct Overline: View {
+  let text: String
+  init(_ text: String) { self.text = text }
+  var body: some View {
+    Text(text.uppercased()).font(.caption.weight(.bold)).tracking(0.8).foregroundStyle(Palette.secondary)
+  }
+}
+
+/// A card: white with a hairline, or tinted.
+extension View {
+  func card(_ fill: Color = Palette.ground, border: Color = Palette.border, width: CGFloat = 1) -> some View {
+    padding(.horizontal, 18)
+      .padding(.top, 16)
+      .padding(.bottom, 18)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(fill, in: RoundedRectangle(cornerRadius: 26))
+      .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(border, lineWidth: width))
+  }
+}

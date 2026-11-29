@@ -8,9 +8,14 @@ const url = process.env.DATABASE_URL;
 if (!url) throw new Error("DATABASE_URL is not set");
 export const sql = postgres(url, { max: 5, ssl: /localhost|127\.0\.0\.1|railway\.internal/.test(url) ? false : "require" });
 
+/** A wake window in minutes after midnight, in that person's time zone. */
+export type Window = { start: number; end: number };
+
 export type Member = {
   id: string; pair_id: string; token: string; name: string; tz: string;
   win_start: number; win_end: number; push_token: string | null; push_env: string | null;
+  /** Monday to Sunday, a window or null for a day off. Null as a whole: every day uses win_start/win_end. */
+  schedule: (Window | null)[] | null;
 };
 
 let ready: Promise<unknown> | null = null;
@@ -28,7 +33,8 @@ export function ensureTables() {
       alarm_id text not null, from_member text not null, to_member text not null, video bytea not null,
       created timestamptz not null default now());
     alter table alarms add column if not exists say text;
-    alter table alarms add column if not exists done_at timestamptz`)
+    alter table alarms add column if not exists done_at timestamptz;
+    alter table members add column if not exists schedule jsonb`)
     .catch((e) => { ready = null; throw e; }); // a failed create retries on the next call
   return ready;
 }

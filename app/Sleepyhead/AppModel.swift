@@ -160,12 +160,16 @@ final class AppModel {
     reloadLocal()
   }
 
-  func setWindow(_ window: Window) async {
+  /// The same window on every day (the first-run step).
+  func setWindow(_ window: Window) async { await setSchedule(Array(repeating: window, count: 7)) }
+
+  /// Monday to Sunday: a window, or nil for a day off.
+  func setSchedule(_ days: [Window?]) async {
     guard let token else { return }
-    state?.me.window = window
+    state?.me.schedule = days
+    let json: [Any] = days.map { $0.map { ["start": $0.start, "end": $0.end] as Any } ?? NSNull() }
     do {
-      _ = try await Api.request(
-        "PUT", "me", token: token, json: ["winStart": window.start, "winEnd": window.end, "tz": TimeZone.current.identifier])
+      _ = try await Api.request("PUT", "me", token: token, json: ["schedule": json, "tz": TimeZone.current.identifier])
       await refresh()
     } catch {
       self.error = error.localizedDescription
@@ -187,7 +191,7 @@ final class AppModel {
   }
 
   /// Sends the recorded voice as the partner's next alarm, with the sentence they'll have to type, if any.
-  func send(voice: URL, at fireAt: Date, say: String = "") async throws {
+  func send(voice: URL, at fireAt: Date, say: String = "", saveAs duration: TimeInterval? = nil) async throws {
     guard let token else { return }
     var query = ["fireAt": fireAt.formatted(.iso8601)]
     if !say.isEmpty { query["say"] = say }
@@ -197,6 +201,8 @@ final class AppModel {
     req.setValue("audio/x-caf", forHTTPHeaderField: "content-type")
     req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
     try await upload(req)
+    // Every new recording is kept on this phone, to send again another night.
+    if let duration { SavedAlarms.shared.add(voice: voice, duration: duration, say: say) }
     hasSentOnce = true
     defaults.set(true, forKey: "hasSentOnce")
     await refresh()
@@ -254,11 +260,12 @@ final class AppModel {
     for alarm in (try? AlarmManager.shared.alarms) ?? [] { try? AlarmManager.shared.cancel(id: alarm.id) }
     for key in [
       "token", "setupStep", "startedThePair", "hasSentOnce", Keys.window, Keys.timeZone, Keys.lastVoice, Keys.lastVoiceAlarm,
-      Keys.lastVoiceAt, Keys.partnerName, Keys.repliedAlarm, Keys.scheduledKey, Keys.gate,
+      Keys.lastVoiceAt, Keys.partnerName, Keys.repliedAlarm, Keys.scheduledKey, Keys.gate, Keys.schedule,
     ] {
       defaults.removeObject(forKey: key)
     }
     try? FileManager.default.removeItem(at: Scheduler.sounds)
+    SavedAlarms.shared.deleteAll()  // "delete everything" means these too
     token = nil
     state = nil
     hasSentOnce = false

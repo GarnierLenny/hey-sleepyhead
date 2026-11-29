@@ -10,6 +10,8 @@ nonisolated enum Keys {
   /// Set by ReplyIntent when the alarm's Reply button opens the app.
   static let pendingReply = "pendingReplyAlarmID"
   static let window = "window"
+  /// This person's seven days (JSON [Window?], Monday first): the backup rings at the end of the next one that's on.
+  static let schedule = "schedule"
   static let timeZone = "timeZone"
   /// The last voice received: the backup alarm plays it, and a reply to the backup answers it.
   static let lastVoice = "lastVoice"
@@ -45,33 +47,7 @@ nonisolated struct Gate: Codable, Equatable {
     UserDefaults.standard.data(forKey: Keys.gate).flatMap { try? JSONDecoder().decode(Gate.self, from: $0) }
   }
 
-  /// Forgiving on purpose: capitals, accents, punctuation and spaces don't count at 6 a.m.
-  static func matches(_ typed: String, _ wanted: String) -> Bool {
-    let goal = fold(wanted)
-    if goal.isEmpty {  // nothing but emoji or punctuation: then it has to be the same thing
-      return typed.trimmingCharacters(in: .whitespacesAndNewlines) == wanted.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-    return fold(typed) == goal
-  }
-
-  static func fold(_ text: String) -> String {
-    String(
-      text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-        .filter { $0.isLetter || $0.isNumber })
-  }
-
-  #if DEBUG
-    /// Run at launch in debug builds.
-    static func check() {
-      assert(matches("Im up I promise", "I'm up, I promise"))
-      assert(matches("  i'm UP, i promise!! ", "I'm up, I promise"))
-      assert(matches("deja leve", "Déjà levé"))
-      assert(!matches("I'm up, I promis", "I'm up, I promise"))
-      assert(!matches("", "I'm up"))
-      assert(matches("❤️", " ❤️ "))
-      assert(!matches("", "❤️"))
-    }
-  #endif
+  static func matches(_ typed: String, _ wanted: String) -> Bool { Sentence.matches(typed, wanted) }
 }
 
 struct StopAlarmIntent: LiveActivityIntent {
@@ -142,6 +118,7 @@ enum Scheduler {
     guard AlarmManager.shared.authorizationState == .authorized else { return }
     let defaults = UserDefaults.standard
     defaults.set(try? JSONEncoder().encode(state.me.window), forKey: Keys.window)
+    defaults.set(try? JSONEncoder().encode(state.me.days), forKey: Keys.schedule)
     defaults.set(state.me.tz, forKey: Keys.timeZone)
     defaults.set(state.partner?.name, forKey: Keys.partnerName)
 
@@ -156,7 +133,11 @@ enum Scheduler {
       if gate.until <= .now { defaults.removeObject(forKey: Keys.gate) }
     }
 
-    if let incoming = state.incoming, incoming.fireAt > .now.addingTimeInterval(5), let id = UUID(uuidString: incoming.id) {
+    // A voice set for a day you've since switched off doesn't ring.
+    let dayOn = { (date: Date) in state.me.days[Clock.weekday(of: date, in: state.me.timeZone)] != nil }
+    if let incoming = state.incoming, incoming.fireAt > .now.addingTimeInterval(5), dayOn(incoming.fireAt),
+      let id = UUID(uuidString: incoming.id)
+    {
       let name = "voice-\(incoming.id.prefix(8)).caf"
       let file = sounds.appending(path: name)
       if !FileManager.default.fileExists(atPath: file.path) {
@@ -244,10 +225,18 @@ enum Scheduler {
 
   static func backupPlan() -> Plan? {
     let defaults = UserDefaults.standard
-    guard let data = defaults.data(forKey: Keys.window), let window = try? JSONDecoder().decode(Window.self, from: data)
-    else { return nil }
     let zone = defaults.string(forKey: Keys.timeZone).flatMap(TimeZone.init(identifier:)) ?? .current
-    let date = Clock.next(window.end, in: zone)
+    let days: [Window?]
+    if let data = defaults.data(forKey: Keys.schedule), let stored = try? JSONDecoder().decode([Window?].self, from: data) {
+      days = stored
+    } else if let data = defaults.data(forKey: Keys.window), let window = try? JSONDecoder().decode(Window.self, from: data) {
+      days = Array(repeating: window, count: 7)
+    } else {
+      return nil
+    }
+    // At the end of the next morning that's on. Every day off: nothing to ring.
+    guard let morning = Clock.nextMorning(days, in: zone) else { return Plan(key: "none", date: .distantPast, sound: nil, alarmID: UUID()) }
+    let date = morning.end
     return Plan(key: "backup:\(Int(date.timeIntervalSince1970))", date: date, sound: defaults.string(forKey: Keys.lastVoice), alarmID: UUID())
   }
 
@@ -257,6 +246,11 @@ enum Scheduler {
     let current = (try? manager.alarms) ?? []
     if UserDefaults.standard.string(forKey: Keys.scheduledKey) == plan.key, !current.isEmpty { return }
     for alarm in current { try? manager.cancel(id: alarm.id) }
+    if plan.key == "none" {  // every day is off
+      UserDefaults.standard.set(plan.key, forKey: Keys.scheduledKey)
+      UserDefaults.standard.removeObject(forKey: Keys.gate)
+      return
+    }
     do {
       try await schedule(plan)
       var gate: Gate?

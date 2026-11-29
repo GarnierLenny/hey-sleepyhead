@@ -8,7 +8,7 @@ struct SleepyheadApp: App {
 
   init() {
     #if DEBUG
-      Gate.check()
+      Sentence.check()
     #endif
   }
 

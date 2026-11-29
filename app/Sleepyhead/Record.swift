@@ -1,63 +1,321 @@
 import AVFoundation
 import SwiftUI
 
-// Recording their alarm, one job at a time: speak, then pick the minute, then the ending.
+// Setting their alarm, in one sheet like Clock's Add Alarm: your voice, the minute, the sentence, Send.
 
-struct RecordFlow: View {
+struct RecordRequest: Identifiable {
+  let id = UUID()
+  var saved: SavedAlarm?
+}
+
+struct RecordSheet: View {
   let model: AppModel
   let partner: Person
+  var saved: SavedAlarm?
+
+  /// What will be sent: a new recording, or a saved one.
+  private struct Voice: Equatable {
+    var url: URL
+    var duration: TimeInterval
+    var savedOn: Date?
+  }
+
   @State private var recorder = VoiceRecorder()
-  @State private var phase = Phase.speaking
+  @State private var voice: Voice?
   @State private var minute = 0.0
+  @State private var say = ""
   @State private var sending = false
   @State private var problem: String?
   @State private var micDenied = false
+  @State private var sentAt: Date?
+  @State private var player: AVAudioPlayer?
   @State private var rolls = 0
-  /// The sentence they'll have to type before their alarm stops coming back. Empty: Stop just stops.
-  @State private var say = ""
+  @State private var ready = false
   @FocusState private var sayFocused: Bool
   @Environment(\.dismiss) private var dismiss
 
-  private enum Phase: Equatable { case speaking, picking, sent(Date) }
-
   private var name: String { partner.name }
+  private var zone: TimeZone { partner.timeZone }
+  private var morning: Clock.Morning? { partner.nextMorning }
+  private var fireAt: Date? { morning?.date(minute: Int(minute)) }
   private var cleanSay: String { say.trimmingCharacters(in: .whitespacesAndNewlines) }
-  private var fireAt: Date { Clock.next(Int(minute), in: partner.timeZone) }
+
+  /// The first minute still possible: the window's start, or two minutes from now when it's already open.
+  private func lowest(_ morning: Clock.Morning) -> Int {
+    let soon = Int((Date.now.addingTimeInterval(120).timeIntervalSince(morning.day) / 60).rounded(.up))
+    return min(max(morning.window.start, soon), morning.window.end)
+  }
+
+  private var title: String { sentAt == nil ? "\(name)'s alarm" : "" }
+  /// "today", "tomorrow" or "Thursday", for "Rings tomorrow at".
+  private func day(_ morning: Clock.Morning) -> String {
+    morning.name == "Today" || morning.name == "Tomorrow" ? morning.name.lowercased() : Clock.dayNames[morning.weekday]
+  }
 
   var body: some View {
-    ZStack {
-      switch phase {
-      case .speaking: speaking.transition(.step)
-      case .picking: picking.transition(.step)
-      case .sent(let at): NightEnd(model: model, partner: partner, fireAt: at, say: cleanSay) { dismiss() }.transition(.step)
+    NavigationStack { content }
+      .interactiveDismissDisabled(recorder.isRecording || sending)
+      .onAppear(perform: setUp)
+      .onChange(of: recorder.isRecording) { (_: Bool, recording: Bool) in
+        // Also covers the recorder stopping on its own at 30 seconds.
+        if !recording, let url = recorder.recorded { voice = Voice(url: url, duration: recorder.duration) }
       }
-    }
-    .animation(.settle, value: phase)
-    .sensoryFeedback(trigger: phase) { _, new in
-      switch new {
-      case .speaking: nil
-      case .picking: .impact(weight: .light)
-      case .sent: .success
+      .onChange(of: recorder.failed) { (_: Bool, failed: Bool) in
+        if failed { problem = ApiError(code: "empty_recording").localizedDescription }
       }
+      .sensoryFeedback(.success, trigger: sentAt) { (_: Date?, new: Date?) -> Bool in new != nil }
+      .sensoryFeedback(.impact(weight: .light), trigger: voice?.url) { (old: URL?, new: URL?) -> Bool in old == nil && new != nil }
+      .sensoryFeedback(.error, trigger: problem) { (_: String?, new: String?) -> Bool in new != nil }
+  }
+
+  private var content: some View {
+      ZStack {
+        if let sentAt {
+          NightEnd(model: model, partner: partner, fireAt: sentAt, say: cleanSay) { dismiss() }.transition(.step)
+        } else if let morning {
+          form(morning).transition(.step)
+        } else {
+          Screen {
+            Display("\(name) has every day off.", size: 30).padding(.top, 24)
+            Lead("When \(name) turns a morning on, you can set it here.").padding(.top, 10)
+          } footer: {
+            Button("Close") { dismiss() }.buttonStyle(PillStyle(prominent: false))
+          }
+        }
+      }
+      .animation(.settle, value: sentAt)
+      .background(Palette.ground)
+      .navigationTitle(title)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        if sentAt == nil {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel") {
+              if recorder.isRecording { try? recorder.stop() }
+              player?.stop()
+              dismiss()
+            }
+          }
+        }
+      }
+  }
+
+  private func setUp() {
+    guard !ready else { return }
+    ready = true
+    if let morning {
+      let low = lowest(morning)
+      minute = Double(Int.random(in: low...max(low, morning.window.end)))
     }
-    .sensoryFeedback(.error, trigger: problem) { _, new in new != nil }
-    .background(Palette.ground)
-    .onAppear {
-      minute = Double(Int.random(in: partner.window.start...max(partner.window.start, partner.window.end)))
-      start()
-    }
-    .onChange(of: recorder.isRecording) { _, recording in
-      // Also covers the recorder stopping on its own at 30 seconds.
-      if !recording, recorder.recorded != nil, phase == .speaking { phase = .picking }
-    }
-    .onChange(of: recorder.failed) { _, failed in
-      if failed { problem = ApiError(code: "empty_recording").localizedDescription }
+    if let saved {
+      voice = Voice(url: SavedAlarms.shared.url(of: saved), duration: saved.duration, savedOn: saved.created)
+      say = saved.say
     }
   }
 
-  private func start() {
+  // MARK: The form
+
+  private func form(_ morning: Clock.Morning) -> some View {
+    Screen {
+      Overline("Your voice").padding(.top, 12)
+      voiceSection.padding(.top, 8)
+
+      HStack {
+        Overline("Rings \(day(morning)) at")
+        Spacer()
+        Button {
+          rolls += 1
+          withAnimation(.settle) { minute = Double(Int.random(in: lowest(morning)...morning.window.end)) }
+        } label: {
+          Label {
+            Text("Surprise me")
+          } icon: {
+            Image(systemName: "dice").symbolEffect(.wiggle, value: rolls)
+          }
+        }
+        .buttonStyle(SmallPillStyle(prominent: false))
+      }
+      .padding(.top, 22)
+      minuteSection(morning).opacity(recorder.isRecording ? 0.35 : 1)
+
+      sentenceSection.padding(.top, 22).opacity(recorder.isRecording ? 0.35 : 1)
+      if let problem, voice != nil { ErrorLine(problem) }
+    } footer: {
+      Text("\(name) won't know until it rings.").font(.subheadline).foregroundStyle(Palette.secondary)
+      Button(sending ? "Sending…" : "Send to \(name)") { send() }
+        .buttonStyle(PillStyle())
+        .disabled(voice == nil || sending || recorder.isRecording)
+    }
+    .animation(.settle, value: recorder.isRecording)
+  }
+
+  @ViewBuilder private var voiceSection: some View {
+    if recorder.isRecording || (voice == nil && recorder.levels.count > 0 && problem == nil) {
+      HStack(spacing: 14) {
+        Button {
+          do { try recorder.stop() } catch { problem = error.localizedDescription }
+        } label: {
+          Ball(size: 56, stop: true)
+        }
+        .buttonStyle(Pressable(scale: 0.93, bouncy: true))
+        .accessibilityLabel("Stop recording")
+        VStack(alignment: .leading, spacing: 8) {
+          HStack(spacing: 8) {
+            LiveDot(size: 9)
+            Text("Recording").foregroundStyle(Palette.liveText)
+            Text(clock(recorder.elapsed)).monospacedDigit().foregroundStyle(Palette.ink)
+            Text("of \(clock(VoiceRecorder.maxSeconds))").foregroundStyle(Palette.secondary)
+          }
+          .font(.subheadline.weight(.bold))
+          Bars(levels: recorder.levels.isEmpty ? [0.06] : Array(recorder.levels.suffix(24)), maxHeight: 26, width: 3)
+        }
+        Spacer(minLength: 0)
+      }
+      .padding(14)
+      .background(Palette.live.opacity(0.08), in: RoundedRectangle(cornerRadius: 22))
+      .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Palette.live, lineWidth: 2))
+    } else if let voice {
+      HStack(spacing: 12) {
+        Button {
+          play(voice.url)
+        } label: {
+          Image(systemName: "play.fill")
+            .foregroundStyle(Palette.onViolet)
+            .frame(width: 44, height: 44)
+            .background(Palette.violet, in: Circle())
+        }
+        .buttonStyle(Pressable(scale: 0.93))
+        .accessibilityLabel("Listen")
+        VStack(alignment: .leading, spacing: 2) {
+          Text(voice.savedOn.map { "Saved · \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))" } ?? "Your recording")
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(Palette.ink)
+          Text(clock(voice.duration)).font(.footnote).monospacedDigit().foregroundStyle(Palette.secondary)
+        }
+        Spacer(minLength: 0)
+        Button(voice.savedOn == nil ? "Redo" : "Record new") { startRecording() }.buttonStyle(QuietStyle())
+      }
+      .padding(.vertical, 10)
+      .padding(.leading, 10)
+      .padding(.trailing, 6)
+      .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 22))
+    } else {
+      VStack(alignment: .leading, spacing: 10) {
+        Button {
+          startRecording()
+        } label: {
+          HStack(spacing: 14) {
+            Ball(size: 56)
+            VStack(alignment: .leading, spacing: 2) {
+              Text("Tap to record").font(.headline).foregroundStyle(Palette.ink)
+              Text("Up to 30 seconds. It plays loud.").font(.footnote).foregroundStyle(Palette.secondary)
+            }
+            Spacer(minLength: 0)
+          }
+          .padding(14)
+          .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 22))
+        }
+        .buttonStyle(Pressable(scale: 0.98))
+        if let problem {
+          ErrorLine(problem)
+          if micDenied { Button("Open Settings") { AppModel.openSettings() }.buttonStyle(SmallPillStyle()) }
+        }
+      }
+    }
+  }
+
+  private func minuteSection(_ morning: Clock.Morning) -> some View {
+    let low = lowest(morning)
+    return VStack(alignment: .leading, spacing: 0) {
+      HStack(alignment: .firstTextBaseline, spacing: 12) {
+        Text(fireAt.map { Clock.time($0, in: zone) } ?? "")
+          .font(.system(size: 56, weight: .semibold, design: .rounded))
+          .monospacedDigit()
+          .foregroundStyle(Palette.violetText)
+          .contentTransition(.numericText())
+        if !Clock.sameClock(as: zone), let fireAt {
+          Text("their time\n\(Clock.time(fireAt)) for you").font(.subheadline).foregroundStyle(Palette.secondary)
+        }
+      }
+      if morning.window.end > low {
+        Slider(value: $minute, in: Double(low)...Double(morning.window.end), step: 1) {
+          Text("The minute \(name)'s alarm rings")
+        } minimumValueLabel: {
+          Text(Clock.time(morning.date(minute: low), in: zone)).font(.footnote).foregroundStyle(Palette.secondary)
+        } maximumValueLabel: {
+          Text(Clock.time(morning.end, in: zone)).font(.footnote).foregroundStyle(Palette.secondary)
+        }
+        .tint(Palette.violet)
+        .accessibilityValue(fireAt.map { Clock.time($0, in: zone) } ?? "")
+        .sensoryFeedback(.selection, trigger: Int(minute))
+        .padding(.top, 8)
+      }
+    }
+    .padding(.top, 4)
+  }
+
+  private var sentenceSection: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 6) {
+        Overline("Make \(name) type it")
+        Text(saved?.say.isEmpty == false && say == saved?.say ? "· came with this alarm" : "· optional")
+          .font(.caption)
+          .foregroundStyle(Palette.secondary)
+      }
+      HStack(spacing: 10) {
+        TextField("I'm up, I promise", text: $say)
+          .focused($sayFocused)
+          .submitLabel(.done)
+          .font(.body.weight(.semibold))
+          .accessibilityLabel("A sentence \(name) has to type to stop the alarm. Optional.")
+        let emoji = Sentence.emojiCount(say)
+        Text("\(say.count)/\(Sentence.maxLength)" + (emoji > 0 ? " · \(emoji)/\(Sentence.maxEmoji) emoji" : ""))
+          .font(.caption)
+          .monospacedDigit()
+          .foregroundStyle(Palette.secondary)
+          .fixedSize()
+      }
+      .padding(.horizontal, 14)
+      .frame(minHeight: 52)
+      .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 16))
+      .overlay(
+        RoundedRectangle(cornerRadius: 16).strokeBorder(sayFocused ? Palette.violet : Palette.border, lineWidth: sayFocused ? 2 : 1)
+      )
+      .animation(.press, value: sayFocused)
+      .onChange(of: say) { _, now in
+        let kept = Sentence.clamp(now)
+        if kept != now { say = kept }
+      }
+      .padding(.top, 8)
+
+      Text("Ideas").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary).padding(.top, 12)
+      ScrollView(.horizontal) {
+        HStack(spacing: 8) {
+          ForEach(Sentence.ideas(me: model.state?.me.name ?? "I"), id: \.self) { idea in
+            Button(idea) { say = idea }.buttonStyle(ChipStyle(selected: say == idea))
+          }
+        }
+        .padding(.horizontal, 20)
+      }
+      .scrollIndicators(.hidden)
+      .padding(.horizontal, -20)
+      .padding(.top, 6)
+      Text("Until \(name) types it, the alarm comes back every 3 minutes. Emojis must be the exact ones.")
+        .font(.footnote)
+        .foregroundStyle(Palette.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, 10)
+    }
+  }
+
+  // MARK: Actions
+
+  private func startRecording() {
+    player?.stop()
     problem = nil
-    phase = .speaking
+    micDenied = false
+    voice = nil
+    sayFocused = false
     Task {
       do {
         try await recorder.start()
@@ -70,187 +328,26 @@ struct RecordFlow: View {
     }
   }
 
-  private var topBar: some View {
-    HStack {
-      CircleIcon(symbol: "xmark", label: "Cancel") {
-        if recorder.isRecording { try? recorder.stop() }
-        dismiss()
-      }
-      Spacer()
-      Text("\(name)'s alarm").font(.headline).foregroundStyle(Palette.ink)
-      Spacer()
-      Color.clear.frame(width: 44, height: 44)
-    }
-  }
-
-  // MARK: 1 · Speak. Nothing else on screen.
-
-  private var speaking: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      topBar
-      Spacer()
-      if let problem {
-        ErrorLine(problem)
-        if micDenied {
-          Button("Open Settings") { AppModel.openSettings() }.buttonStyle(SmallPillStyle()).padding(.top, 12)
-        } else {
-          Button("Try again") { start() }.buttonStyle(SmallPillStyle()).padding(.top, 12)
-        }
-      } else {
-        HStack(spacing: 10) {
-          // Red only once the microphone is really live.
-          if recorder.isRecording { LiveDot() } else { Circle().fill(Palette.border).frame(width: 10, height: 10) }
-          Text(recorder.isRecording ? "Recording" : "Getting the microphone ready…")
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(recorder.isRecording ? Palette.liveText : Palette.secondary)
-            .contentTransition(.opacity)
-        }
-        .animation(.settle, value: recorder.isRecording)
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-          Text(clock(recorder.elapsed))
-            .font(.system(size: 96, weight: .semibold, design: .rounded))
-            .monospacedDigit()
-            .foregroundStyle(Palette.ink)
-            .minimumScaleFactor(0.6)
-            .lineLimit(1)
-          Text("of \(clock(VoiceRecorder.maxSeconds))").font(.body).foregroundStyle(Palette.secondary)
-        }
-        .accessibilityElement(children: .combine)
-        Bars(levels: recorder.levels.isEmpty ? [0.06] : recorder.levels, maxHeight: 72)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.top, 24)
-        Lead("Say something that gets \(name) out of bed. It plays loud.").padding(.top, 24)
-      }
-      Spacer()
-      if problem == nil {
-        VStack(spacing: 12) {
-          Button {
-            do { try recorder.stop() } catch { problem = error.localizedDescription }
-          } label: {
-            Ball(stop: true)
-          }
-          .buttonStyle(Pressable(scale: 0.93, bouncy: true))
-          .accessibilityLabel("Stop recording")
-          Text("Tap to stop").font(.callout.weight(.semibold)).foregroundStyle(Palette.ink)
-        }
-        .frame(maxWidth: .infinity)
-      }
-    }
-    .padding(.horizontal, 20)
-    .padding(.top, 8)
-    .padding(.bottom, 20)
-  }
-
-  // MARK: 2 · Pick the minute. Send sits under the thumb.
-
-  private var picking: some View {
-    let window = partner.window
-    let zone = partner.timeZone
-    return Screen {
-      topBar
-      HStack(spacing: 12) {
-        Button {
-          recorder.play()
-        } label: {
-          Image(systemName: "play.fill")
-            .foregroundStyle(Palette.onViolet)
-            .frame(width: 48, height: 48)
-            .background(Palette.violet, in: Circle())
-        }
-        .buttonStyle(Pressable(scale: 0.93))
-        .accessibilityLabel("Listen to your recording")
-        Bars(maxHeight: 36)
-        Spacer(minLength: 0)
-        Text(clock(recorder.duration)).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(Palette.secondary)
-        Button("Redo") { start() }.buttonStyle(QuietStyle())
-      }
-      .padding(.vertical, 10)
-      .padding(.leading, 12)
-      .padding(.trailing, 6)
-      .overlay(RoundedRectangle(cornerRadius: 24).stroke(Palette.border))
-      .padding(.top, 18)
-
-      Display("When should it ring?", size: 30).padding(.top, 30)
-      HStack(alignment: .firstTextBaseline, spacing: 12) {
-        Text(Clock.time(fireAt, in: zone))
-          .font(.system(size: 76, weight: .semibold, design: .rounded))
-          .monospacedDigit()
-          .foregroundStyle(Palette.violetText)
-          .minimumScaleFactor(0.5)
-          .lineLimit(1)
-          .contentTransition(.numericText())
-        if !Clock.sameClock(as: zone) {
-          Text("\(name)'s time\n\(Clock.time(fireAt)) for you").font(.subheadline).foregroundStyle(Palette.secondary)
-        }
-      }
-      .padding(.top, 10)
-
-      if window.end > window.start {
-        Slider(value: $minute, in: Double(window.start)...Double(window.end), step: 1) {
-          Text("The minute \(name)'s alarm rings")
-        } minimumValueLabel: {
-          Text(Clock.time(minute: window.start, in: zone)).font(.footnote).foregroundStyle(Palette.secondary)
-        } maximumValueLabel: {
-          Text(Clock.time(minute: window.end, in: zone)).font(.footnote).foregroundStyle(Palette.secondary)
-        }
-        .tint(Palette.violet)
-        .accessibilityValue(Clock.time(fireAt, in: zone))
-        .sensoryFeedback(.selection, trigger: Int(minute))  // one tick per minute, like a dial
-        .padding(.top, 14)
-
-        Button {
-          rolls += 1
-          withAnimation(.settle) { minute = Double(Int.random(in: window.start...window.end)) }
-        } label: {
-          Label {
-            Text("Surprise me")
-          } icon: {
-            Image(systemName: "dice").symbolEffect(.wiggle, value: rolls)
-          }
-        }
-        .buttonStyle(SmallPillStyle(prominent: false))
-        .padding(.top, 14)
-      }
-
-      Display("Make \(name) type it.", size: 28).padding(.top, 28)
-      Lead("Until \(name) types this, the alarm comes back every 3 minutes. Leave it empty and Stop just stops.")
-        .padding(.top, 6)
-      HStack(spacing: 10) {
-        TextField("I'm up, I promise", text: $say)
-          .focused($sayFocused)
-          .submitLabel(.done)
-          .font(.body.weight(.semibold))
-          .accessibilityLabel("A sentence \(name) has to type to stop the alarm. Optional.")
-        Text("\(say.count) of 60").font(.footnote).monospacedDigit().foregroundStyle(Palette.secondary)
-      }
-      .padding(.horizontal, 16)
-      .frame(minHeight: 54)
-      .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 16))
-      .overlay(RoundedRectangle(cornerRadius: 16).stroke(sayFocused ? Palette.violet : Palette.border, lineWidth: sayFocused ? 2 : 1))
-      .animation(.press, value: sayFocused)
-      .onChange(of: say) { _, now in if now.count > 60 { say = String(now.prefix(60)) } }
-      .padding(.top, 12)
-      if let problem { ErrorLine(problem) }
-    } footer: {
-      Text("\(name) won't know until it rings.").font(.subheadline).foregroundStyle(Palette.secondary)
-      Button(sending ? "Sending…" : "Send to \(name)") { send() }
-        .buttonStyle(PillStyle())
-        .disabled(sending)
-    }
+  private func play(_ url: URL) {
+    try? AVAudioSession.sharedInstance().setCategory(.playback)
+    try? AVAudioSession.sharedInstance().setActive(true)
+    player = try? AVAudioPlayer(contentsOf: url)
+    player?.play()
   }
 
   private func send() {
-    guard let voice = recorder.recorded else { return }
-    let at = fireAt
+    guard let voice, let at = fireAt else { return }
+    player?.stop()
+    sayFocused = false
     sending = true
     problem = nil
     Task {
       do {
-        try await model.send(voice: voice, at: at, say: cleanSay)
-        phase = .sent(at)
+        // A new recording is kept for another night; a saved one already is.
+        try await model.send(voice: voice.url, at: at, say: cleanSay, saveAs: voice.savedOn == nil ? voice.duration : nil)
+        sentAt = at
       } catch {
-        // The recording stays: fix the minute or the connection and send again.
-        problem = error.localizedDescription
+        problem = error.localizedDescription  // the voice and the minute stay: fix and send again
       }
       sending = false
     }

@@ -10,7 +10,13 @@ struct Person: Codable {
   var name: String
   var tz: String
   var window: Window
+  /// Monday to Sunday: that day's window, or nil for a day off. Older servers send none.
+  var schedule: [Window?]?
   var timeZone: TimeZone { TimeZone(identifier: tz) ?? .current }
+  /// Every day's window, Monday first.
+  var days: [Window?] { schedule?.count == 7 ? schedule! : Array(repeating: window, count: 7) }
+  /// Their next morning that hasn't ended yet, in their time zone.
+  var nextMorning: Clock.Morning? { Clock.nextMorning(days, in: timeZone) }
 }
 
 struct AlarmRef: Codable, Equatable {
@@ -56,6 +62,8 @@ struct ApiError: LocalizedError {
     case "not_found": "That alarm is gone, so there's nothing to answer."
     case "pair_full": "That code already has two people."
     case "outside_window": "That minute is outside their wake window."
+    case "day_off": "That's a day off for them now. Pick their next morning again."
+    case "bad_window": "A range lasts 15 minutes to 3 hours, on the same day."
     case "bad_time": "Pick a time at least a minute from now."
     case "no_partner": "Your person hasn't joined yet."
     case "offline": "No connection. Try again."
