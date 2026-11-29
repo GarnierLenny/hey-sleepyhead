@@ -171,10 +171,11 @@ struct HomeView: View {
         Caption("Only \(name) sees it.")
       }
     } else if let sent = sent(state) {
-      Moment(title: "Sealed. 🤫") {
-        Text("Your voice wakes \(name) at \(Clock.time(sent.fireAt, in: partner.timeZone))\(Clock.sameClock(as: partner.timeZone) ? "" : " their time"). That's \(Clock.countdown(to: sent.fireAt)).")
+      Moment(title: "\(name) has no idea. 🤫") {
+        Text("Your voice wakes \(name) at \(Clock.time(sent.fireAt, in: partner.timeZone))\(Clock.sameClock(as: partner.timeZone) ? "" : " their time").")
           .font(.body)
           .foregroundStyle(Palette.secondary)
+        Countdown(to: sent.fireAt).padding(.top, 16)
         if let say = sent.say, !say.isEmpty {
           VStack(alignment: .leading, spacing: 2) {
             Text("\(name) has to type").font(.footnote.weight(.semibold)).foregroundStyle(Palette.peachInk)
@@ -221,8 +222,8 @@ struct HomeView: View {
 
   @ViewBuilder
   private func mornings(_ state: PairState, _ partner: Person) -> some View {
-    let sealed = sent(state).map { Clock.time($0.fireAt, in: partner.timeZone) }
-    if !model.replies.isEmpty || sealed != nil {
+    let next = sent(state).map { Clock.time($0.fireAt, in: partner.timeZone) }
+    if !model.replies.isEmpty || next != nil {
       VStack(alignment: .leading, spacing: 12) {
         HStack(alignment: .firstTextBaseline) {
           Text("Mornings").font(.system(size: 22, weight: .semibold))
@@ -233,7 +234,7 @@ struct HomeView: View {
         }
         ScrollView(.horizontal) {
           HStack(spacing: 10) {
-            if let sealed { SealedTile(time: sealed) }
+            if let next { SealedTile(time: next) }
             ForEach(model.replies.prefix(10)) { reply in
               Button {
                 open(reply)
@@ -282,7 +283,7 @@ struct HomeView: View {
     } else if model.gate != nil || rangMorning != nil {
       // Your morning has the stage: their alarm waits down here.
       QuietRow(
-        icon: "🎙", title: sent(state) == nil ? "\(name)'s alarm · not set" : "\(name)'s alarm · sealed",
+        icon: "🎙", title: sent(state) == nil ? "\(name)'s alarm · not set" : "\(name)'s alarm · set",
         detail: sent(state) == nil ? "Record it tonight, or send a saved one." : "Your voice wakes \(name) next."
       ) { path.append(.them) }
     } else if let next = state.me.nextMorning {
@@ -493,5 +494,33 @@ struct SettingsSheet: View {
         Text("This can't be undone.")
       }
     }
+  }
+}
+
+/// The time left until their alarm rings, ticking every second.
+struct Countdown: View {
+  let to: Date
+
+  var body: some View {
+    TimelineView(.periodic(from: .now, by: 1)) { context in
+      let left = max(0, Int(to.timeIntervalSince(context.date)))
+      HStack(alignment: .firstTextBaseline, spacing: 10) {
+        Text(Countdown.clock(left))
+          .font(.system(size: 34, weight: .semibold, design: .rounded))
+          .monospacedDigit()
+          .foregroundStyle(Palette.violetText)
+          .contentTransition(.numericText(countsDown: true))
+          .animation(.settle, value: left)
+        Text("until it rings").font(.body).foregroundStyle(Palette.secondary)
+      }
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("Rings in \(left / 3600) hours \(left % 3600 / 60) minutes")
+    }
+  }
+
+  /// "15:58:12", or "58:12" in the last hour.
+  static func clock(_ seconds: Int) -> String {
+    let h = seconds / 3600, m = seconds % 3600 / 60, s = seconds % 60
+    return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
   }
 }

@@ -43,7 +43,7 @@ struct MorningTile: View {
   }
 }
 
-/// Tomorrow's morning, already set and sealed.
+/// Their next morning, already set: what and when stay a secret.
 struct SealedTile: View {
   let time: String
   var width: CGFloat = 104
@@ -58,7 +58,7 @@ struct SealedTile: View {
     .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 20))
     .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Palette.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 2, dash: [6, 5])))
     .accessibilityElement()
-    .accessibilityLabel("Tomorrow, sealed, \(time)")
+    .accessibilityLabel("Tomorrow, set for \(time)")
   }
 }
 
@@ -68,7 +68,7 @@ struct MorningsView: View {
   let partner: Person
   let open: (ReplyRef) -> Void
 
-  private var sealed: String? {
+  private var next: String? {
     model.state?.sent.flatMap { $0.fireAt > .now ? Clock.time($0.fireAt, in: partner.timeZone) : nil }
   }
 
@@ -92,7 +92,7 @@ struct MorningsView: View {
         .foregroundStyle(Palette.secondary)
         .padding(.top, 6)
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
-          if let sealed { SealedTile(time: sealed, width: 110) }
+          if let next { SealedTile(time: next, width: 110) }
           ForEach(model.replies) { reply in
             Button {
               open(reply)

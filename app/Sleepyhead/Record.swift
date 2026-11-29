@@ -392,7 +392,7 @@ struct NightEnd: View {
           .opacity(landed ? 1 : 0)
       }
       .accessibilityHidden(true)
-      Text("Sealed until \(Clock.time(fireAt, in: zone)).")
+      Text("Set for \(Clock.time(fireAt, in: zone)).")
         .font(.system(size: 34, weight: .semibold, design: .rounded))
         .multilineTextAlignment(.center)
         .foregroundStyle(Palette.ink)
