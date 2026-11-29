@@ -183,28 +183,17 @@ struct Display: View {
   }
 }
 
-/// The app's name, made of the icon: the glossy "hey!" cut from it, then "sleepyhead" in the logo's violet.
+/// The app's name, in the icon's own glossy material (design/hey-wordmark.png, transparent).
 struct Wordmark: View {
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 6) {
-      Image("HeyMark")
-        .resizable()
-        .scaledToFit()
-        .frame(height: 34)
-        // Its letters sit on a line 85% of the way down; the "y" hangs below, like a real descender.
-        .alignmentGuide(.firstTextBaseline) { d in d.height * 0.85 }
-      Text("sleepyhead")
-        .font(.system(size: 22, weight: .bold, design: .rounded))
-        .tracking(-0.3)
-        .foregroundStyle(
-          LinearGradient(
-            colors: [Color(light: 0x8A5CF5, dark: 0xB59BFF), Color(light: 0x7B3FE4, dark: 0xA07CFF)], startPoint: .leading,
-            endPoint: .trailing))
-    }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Hey Sleepyhead")
+    Image("HeyWordmark")
+      .resizable()
+      .scaledToFit()
+      .frame(height: 58)
+      .accessibilityLabel("Hey Sleepyhead")
   }
 }
+
 
 /// Full-width pill: violet, or lavender with violet text.
 struct PillStyle: ButtonStyle {
