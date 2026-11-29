@@ -20,6 +20,8 @@ struct HomeView: View {
   @State private var clip: Clip?
   @State private var recordAfterClip = false
   @State private var player: AVAudioPlayer?
+  /// The voice playing now, so its chip can show it.
+  @State private var playing: URL?
   @State private var saved = SavedAlarms.shared
 
   enum Side: Hashable { case you, them, mornings }
@@ -122,7 +124,7 @@ struct HomeView: View {
       AlarmsOffCard(model: model, partner: name)
     } else if let gate = model.gate {
       VStack(alignment: .leading, spacing: 0) {
-        SentenceLayout {
+        HomeSentence {
           Words("Type")
           Button { model.replying = gate.alarmID } label: { SayChip(say: gate.say) }.buttonStyle(Pressable())
           if let next = gate.next {
@@ -143,10 +145,13 @@ struct HomeView: View {
       }
     } else if let morning = rangMorning {
       VStack(alignment: .leading, spacing: 0) {
-        SentenceLayout {
+        HomeSentence {
           Button { path.append(.them) } label: { face }.buttonStyle(Pressable())
           Words("woke you at \(Clock.time(morning.rangAt)) with")
-          Button { play(morning.voice) } label: { VoiceChip(duration: duration(of: morning.voice)) }.buttonStyle(Pressable())
+          Button { play(morning.voice) } label: {
+            VoiceChip(duration: duration(of: morning.voice), playing: playing == morning.voice)
+          }
+          .buttonStyle(Pressable())
         }
         Button {
           model.replying = morning.alarmID
@@ -161,31 +166,41 @@ struct HomeView: View {
       let voice = model.sentVoice
       let minute = Clock.minuteOfDay(sent.fireAt, in: zone)
       VStack(alignment: .leading, spacing: 0) {
-        SentenceLayout {
+        HomeSentence {
           Words("Your voice")
           Menu {
-            if let voice { Button("Listen", systemImage: "play.fill") { play(SavedAlarms.shared.url(of: voice)) } }
+            if let voice {
+              let url = SavedAlarms.shared.url(of: voice)
+              Button(playing == url ? "Stop" : "Listen", systemImage: playing == url ? "stop.fill" : "play.fill") { play(url) }
+            }
             Button("Record a new one", systemImage: "mic") { recording = RecordRequest(minute: minute) }
             if !saved.all.isEmpty { Button("Pick a saved one", systemImage: "tray.full") { path.append(.them) } }
           } label: {
-            VoiceChip(duration: voice?.duration)
+            VoiceChip(duration: voice?.duration, playing: voice.map { playing == SavedAlarms.shared.url(of: $0) } ?? false)
           }
           Words("wakes")
           Button { path.append(.them) } label: { face }.buttonStyle(Pressable())
           Words("up in")
-          Button { recording = RecordRequest(saved: voice, minute: minute) } label: { CountdownChip(to: sent.fireAt) }
+          let countdown = Button { recording = RecordRequest(saved: voice, minute: minute) } label: { CountdownChip(to: sent.fireAt) }
             .buttonStyle(Pressable())
           if let say = sent.say, !say.isEmpty {
+            // No 🤫 here: next to their sentence it only ever wraps onto a line of its own.
+            countdown
             Words("and \(name) will have to type")
             Button { recording = RecordRequest(saved: voice, minute: minute, focusSay: true) } label: { SayChip(say: say) }
               .buttonStyle(Pressable())
+          } else {
+            // The 🤫 is glued to the countdown, so it never ends up alone on a line.
+            HStack(spacing: 8) {
+              countdown
+              Text("🤫").font(SentenceStyle.words)
+            }
           }
-          Words("🤫")
         }
       }
     } else if let next = partner.nextMorning {
       VStack(alignment: .leading, spacing: 0) {
-        SentenceLayout {
+        HomeSentence {
           Words("Wake")
           Button { path.append(.them) } label: { face }.buttonStyle(Pressable())
           Words("up \(next.name == "Today" || next.name == "Tomorrow" ? next.name.lowercased() : "on " + next.name) between")
@@ -208,7 +223,7 @@ struct HomeView: View {
         }
       }
     } else {
-      SentenceLayout {
+      HomeSentence {
         Button { path.append(.them) } label: { face }.buttonStyle(Pressable())
         Words("has every morning off for now.")
       }
@@ -300,11 +315,23 @@ struct HomeView: View {
     }
   }
 
+  /// Plays a voice, or stops it if it's the one playing. Its chip follows.
   private func play(_ url: URL) {
+    if playing == url {
+      player?.stop()
+      playing = nil
+      return
+    }
     try? AVAudioSession.sharedInstance().setCategory(.playback)
     try? AVAudioSession.sharedInstance().setActive(true)
     player = try? AVAudioPlayer(contentsOf: url)
     player?.play()
+    playing = url
+    let length = player?.duration ?? 0
+    Task {
+      try? await Task.sleep(for: .seconds(length + 0.1))
+      if playing == url { playing = nil }
+    }
   }
 }
 

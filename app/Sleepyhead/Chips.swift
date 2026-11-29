@@ -58,6 +58,47 @@ struct SentenceLayout: Layout {
   }
 }
 
+extension EnvironmentValues {
+  /// When this piece of the sentence starts arriving, in seconds after the sentence appears.
+  @Entry var revealDelay: Double = 0
+}
+
+/// The sentence, arriving piece by piece the first time it shows: each word rises out of a soft blur, 35 ms after
+/// the one before. Quick and once: coming back to Home doesn't replay it, a new sentence (a new moment) does.
+struct HomeSentence<Content: View>: View {
+  @ViewBuilder var content: Content
+  static var step: Double { 0.035 }
+
+  var body: some View {
+    SentenceLayout {
+      Group(subviews: content) { parts in
+        ForEach(Array(parts.enumerated()), id: \.element.id) { index, part in
+          let delay = Double(index) * Self.step
+          part.modifier(Reveal(delay: delay)).environment(\.revealDelay, delay)
+        }
+      }
+    }
+  }
+}
+
+/// One piece of the sentence arriving: fade, rise 8 points, unblur. Strong ease-out, a third of a second.
+private struct Reveal: ViewModifier {
+  let delay: Double
+  @State private var shown = false
+
+  func body(content: Content) -> some View {
+    let moves = !UIAccessibility.isReduceMotionEnabled
+    content
+      .opacity(shown ? 1 : 0)
+      .offset(y: shown || !moves ? 0 : 8)
+      .blur(radius: shown || !moves ? 0 : 5)
+      .onAppear {
+        guard !shown else { return }
+        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: moves ? 0.32 : 0.2).delay(moves ? delay : 0)) { shown = true }
+      }
+  }
+}
+
 /// Plain words of the sentence, one view per word so the line can wrap between them.
 struct Words: View {
   let text: String
@@ -90,6 +131,7 @@ struct Chip<Label: View>: View {
       .padding(.horizontal, 14)
       .frame(minHeight: 44)
       .background(fill, in: Capsule())
+      .overlay(Capsule().strokeBorder(ink.opacity(0.14)))  // a hairline: a thing you can tap, not a highlight
       .contentShape(Capsule())
   }
 }
@@ -127,26 +169,66 @@ struct CountdownChip: View {
   }
 }
 
-/// A voice, as a chip: play, and how long it is.
+/// A voice, as a chip: play, and how long it is. While it plays, the play sign turns into a moving waveform.
 struct VoiceChip: View {
   var duration: TimeInterval?
+  var playing = false
 
   var body: some View {
     Chip {
+      Image(systemName: playing || duration == nil ? "waveform" : "play.fill")
+        .font(.system(size: playing || duration == nil ? 18 : 14, weight: .bold))
+        .symbolEffect(.variableColor.iterative.dimInactiveLayers, isActive: playing)
+        .contentTransition(.symbolEffect(.replace))
+        .frame(width: 20)
       if let duration {
-        Image(systemName: "play.fill").font(.system(size: 14, weight: .bold))
         Text(String(format: "%d:%02d", Int(duration) / 60, Int(duration) % 60)).monospacedDigit()
-      } else {
-        Image(systemName: "waveform").font(.system(size: 18, weight: .semibold))  // sent before this phone kept it
       }
     }
+    .animation(.settle, value: playing)
+    .accessibilityLabel(playing ? "Playing your voice" : "Your voice")
   }
 }
 
-/// The words they'll have to type, as a warm chip.
+/// The words they'll have to type, as a warm chip. The first time it shows (and after you change it), it types
+/// itself in, a letter every 30 ms, right after the sentence reaches it.
 struct SayChip: View {
   let say: String
+  @Environment(\.revealDelay) private var delay
+  @State private var typed: Int?
+  @State private var typedFor: String?
+
   var body: some View {
-    Chip(fill: Palette.peach, ink: Palette.peachInk) { Text(say).multilineTextAlignment(.leading) }
+    let letters = Array(say)
+    let shown = typed ?? letters.count
+    let caret = typed != nil && shown < letters.count
+    Chip(fill: Palette.peach, ink: Palette.peachInk) {
+      // The whole sentence holds its place, unseen, so nothing around the chip moves while it types.
+      Text(say)
+        .multilineTextAlignment(.leading)
+        .opacity(0)
+        .overlay(alignment: .topLeading) {
+          Text("\(String(letters.prefix(shown)))\(Text(caret ? "|" : "").foregroundStyle(Palette.peachInk.opacity(0.6)))")
+            .multilineTextAlignment(.leading)
+        }
+    }
+    .accessibilityLabel(say)
+    .task(id: say) { await typeIn(letters) }
+  }
+
+  private func typeIn(_ letters: [Character]) async {
+    guard typedFor != say, !letters.isEmpty, !UIAccessibility.isReduceMotionEnabled else {
+      typed = nil
+      return
+    }
+    typedFor = say
+    typed = 0
+    try? await Task.sleep(for: .seconds(delay + 0.12))
+    for count in 1...letters.count {
+      guard !Task.isCancelled else { break }
+      typed = count
+      try? await Task.sleep(for: .milliseconds(letters[count - 1] == " " ? 18 : 30))
+    }
+    typed = nil
   }
 }
