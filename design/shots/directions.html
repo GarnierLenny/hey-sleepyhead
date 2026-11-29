@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Screenshot 1, three directions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:ital,wght@0,700;0,800;0,900;1,800;1,900&family=Plus+Jakarta+Sans:wght@600;800&family=Inter:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --ink:#17132A; --violet:#6A31E1; --violet2:#8B6BFF; --lav:#EAE3FD; --peach:#FFF1E4; --peachInk:#8A4B22; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #e9e7ee; font-family: Inter, -apple-system, sans-serif; }
+  #stage { display: flex; gap: 40px; padding: 70px 40px 40px; width: max-content; }
+  .col { position: relative; }
+  .tag { position: absolute; top: -50px; left: 0; font: 700 22px Inter; color: #55506a; }
+  .panel { position: relative; width: 440px; height: 956px; overflow: hidden; border-radius: 34px; }
+  .abs { position: absolute; }
+
+  /* ---------- the lock screen with the alarm (redrawn: AlarmKit can't be captured) ---------- */
+  .lock { position: absolute; inset: 0; color: #fff; font-family: -apple-system, "SF Pro Display", Inter, sans-serif; text-align: center; }
+  .lock .date { margin-top: 62px; font-size: 17px; font-weight: 600; opacity: .9; }
+  .lock .time { font-size: 92px; font-weight: 700; letter-spacing: -2px; line-height: 1; margin-top: 2px; }
+  .alarm { position: absolute; left: 14px; right: 14px; bottom: 34px; padding: 18px; border-radius: 30px;
+           background: rgba(40,36,52,.78); backdrop-filter: blur(16px); color: #fff; text-align: left;
+           font-family: -apple-system, "SF Pro Text", Inter, sans-serif; }
+  .alarm .row { display: flex; align-items: center; gap: 12px; }
+  .alarm .icon { width: 40px; height: 40px; border-radius: 10px; }
+  .alarm .t { font-size: 17px; font-weight: 700; }
+  .alarm .s { font-size: 14px; color: #b9b5c5; }
+  .alarm .wave { margin-left: auto; display: flex; gap: 3px; align-items: center; height: 26px; }
+  .alarm .wave i { width: 3px; border-radius: 2px; background: #c4b2ff; display: block; }
+  .alarm .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+  .alarm .btns div { height: 52px; border-radius: 26px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 17px; font-weight: 700; }
+  .alarm .up { background: #7C55F2; }
+  .alarm .stop { background: #4a4757; }
+
+  /* soft phone frame */
+  .soft { position: absolute; border-radius: 58px; padding: 11px; background: #fff;
+          box-shadow: 0 0 0 1px rgba(23,19,42,.06), 0 30px 70px rgba(60,30,140,.16); }
+  .soft .screen { position: relative; width: 100%; height: 100%; border-radius: 47px; overflow: hidden; }
+  .island { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: 96px; height: 28px; border-radius: 14px; background: #000; }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- ================= A · Person hero (periwinkle DNA, brand lavender) ================= -->
+  <div class="col"><div class="tag">A · Their face first</div>
+  <div class="panel" style="background: linear-gradient(180deg,#E4DCFD 0%,#F1ECFF 100%);">
+    <div class="abs" style="left:34px;top:58px;font:900 52px/1.02 Nunito;color:var(--ink);letter-spacing:-1px;">Your alarm,<br>in their <span style="font-style:italic;color:var(--violet);position:relative;">voice<svg class="abs" style="left:-4px;bottom:-14px" width="150" height="20" viewBox="0 0 150 20"><path d="M4 12 C40 4, 90 18, 146 7" fill="none" stroke="#8B6BFF" stroke-width="6" stroke-linecap="round"/></svg></span></div>
+    <div class="abs" style="left:36px;top:192px;font:700 19px Nunito;color:#5d5776;">Someone you love records it.</div>
+    <!-- the hero: a big soft-edged face -->
+    <img class="abs" src="assets/face2.jpg" style="left:-20px;top:236px;width:480px;height:720px;object-fit:cover;object-position:50% 20%;
+         -webkit-mask-image: linear-gradient(transparent 0%, #000 14%, #000 100%);">
+    <!-- the alarm, as a floating card -->
+    <div class="alarm" style="left:22px;right:22px;bottom:40px;background:rgba(32,27,48,.92);box-shadow:0 24px 60px rgba(40,20,90,.35);transform:rotate(-2deg);">
+      <div class="row"><img class="icon" src="assets/icon-hey-1254.png"><div><div class="t">Maya says hey</div><div class="s">Alarm · 6:17</div></div>
+        <div class="wave"><i style="height:10px"></i><i style="height:20px"></i><i style="height:14px"></i><i style="height:26px"></i><i style="height:8px"></i><i style="height:18px"></i></div></div>
+      <div class="btns"><div class="up"><svg width="20" height="14" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="1" y="1" width="22" height="14" rx="3"/><path d="M5 5h.01M9 5h.01M13 5h.01M17 5h.01M7 11h10"/></svg> I'm up</div><div class="stop">Stop</div></div>
+    </div>
+  </div></div>
+
+  <!-- ================= B · Floating UI (the alarm card is the hero) ================= -->
+  <div class="col"><div class="tag">B · The alarm itself</div>
+  <div class="panel" style="background:#fff;">
+    <div class="abs" style="left:0;right:0;top:64px;text-align:center;font:800 46px/1.04 'Plus Jakarta Sans';letter-spacing:-1.4px;color:var(--ink);">Your alarm,<br>in their <span style="color:var(--violet)">voice</span></div>
+    <div class="abs" style="left:0;right:0;top:180px;text-align:center;font:600 20px 'Plus Jakarta Sans';color:#9a95ab;">Someone you love records it.</div>
+    <div class="soft" style="left:62px;top:252px;width:316px;height:680px;">
+      <div class="screen" style="background: radial-gradient(120% 80% at 50% 0%, #8E6BF5 0%, #4B2BB3 55%, #241654 100%);">
+        <div class="island"></div>
+        <div class="lock"><div class="date">Monday 30 November</div><div class="time">6:17</div></div>
+      </div>
+    </div>
+    <!-- lifted out of the phone: bigger than the screen, strong soft shadow -->
+    <div class="alarm" style="left:26px;right:26px;bottom:150px;background:#ffffff;color:var(--ink);box-shadow:0 26px 60px rgba(40,20,90,.22);">
+      <div class="row"><img class="icon" src="assets/icon-hey-1254.png" style="width:46px;height:46px;border-radius:12px;"><div><div class="t" style="font-size:19px;">Maya says hey</div><div class="s" style="color:#7d7891;">Alarm · now</div></div>
+        <div class="wave"><i style="height:10px;background:#6A31E1"></i><i style="height:20px;background:#6A31E1"></i><i style="height:14px;background:#6A31E1"></i><i style="height:26px;background:#6A31E1"></i><i style="height:8px;background:#6A31E1"></i><i style="height:18px;background:#6A31E1"></i></div></div>
+      <div class="btns"><div class="up" style="background:#6A31E1;color:#fff;"><svg width="20" height="14" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="1" y="1" width="22" height="14" rx="3"/><path d="M5 5h.01M9 5h.01M13 5h.01M17 5h.01M7 11h10"/></svg> I'm up</div><div class="stop" style="background:#EEEAF6;color:var(--ink);">Stop</div></div>
+    </div>
+    <div class="abs" style="left:0;right:0;bottom:0;height:120px;background:linear-gradient(transparent,#fff 70%);"></div>
+  </div></div>
+
+  <!-- ================= C · Glow night ================= -->
+  <div class="col"><div class="tag">C · At night</div>
+  <div class="panel" style="background:#0E0B17;box-shadow: inset 0 0 0 1.5px rgba(139,107,255,.35);">
+    <div class="abs" style="left:0;right:0;top:0;height:140px;background:linear-gradient(#2a1a5e,transparent);"></div>
+    <div class="abs" style="left:0;right:0;bottom:0;height:160px;background:linear-gradient(transparent,#2b1a63);"></div>
+    <div class="abs" style="left:0;right:0;top:58px;text-align:center;color:#fff;">
+      <div style="font:800 30px Nunito;opacity:.92;">Your alarm, in their</div>
+      <div style="font:900 104px/1 Nunito;letter-spacing:-2px;filter:drop-shadow(0 0 8px rgba(190,170,255,.6));">voice</div>
+      <div style="font:700 18px Nunito;color:#b9a6ff;margin-top:8px;">Someone you love records it.</div>
+    </div>
+    <div class="soft" style="left:60px;top:300px;width:320px;height:700px;background:#14101f;padding:9px;box-shadow:0 0 0 2px #8B6BFF, 0 0 40px rgba(139,107,255,.55);">
+      <div class="screen" style="background: radial-gradient(120% 70% at 50% 0%, #2A2346 0%, #0E0B17 62%);">
+        <div class="island"></div>
+        <div class="lock"><div class="date">Monday 30 November</div><div class="time">6:17</div>
+          <div class="alarm" style="bottom:120px;">
+            <div class="row"><img class="icon" src="assets/icon-hey-1254.png"><div><div class="t">Maya says hey</div><div class="s">Alarm</div></div>
+              <div class="wave"><i style="height:10px;background:#FF453A"></i><i style="height:20px;background:#FF453A"></i><i style="height:14px;background:#FF453A"></i><i style="height:26px;background:#FF453A"></i><i style="height:8px;background:#FF453A"></i></div></div>
+            <div class="btns"><div class="up"><svg width="20" height="14" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="1" y="1" width="22" height="14" rx="3"/><path d="M5 5h.01M9 5h.01M13 5h.01M17 5h.01M7 11h10"/></svg> I'm up</div><div class="stop">Stop</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- her voice, as a glowing bubble with her face -->
+    <div class="abs" style="left:250px;top:258px;display:flex;align-items:center;gap:8px;padding:8px 14px 8px 8px;border-radius:28px;background:#6A31E1;box-shadow:0 0 24px rgba(139,107,255,.7);transform:rotate(4deg);">
+      <img src="assets/face5.jpg" style="width:40px;height:40px;border-radius:20px;object-fit:cover;object-position:50% 25%;">
+      <div style="display:flex;gap:3px;align-items:center;"><i style="display:block;width:3px;height:10px;background:#fff;border-radius:2px"></i><i style="display:block;width:3px;height:20px;background:#fff;border-radius:2px"></i><i style="display:block;width:3px;height:14px;background:#fff;border-radius:2px"></i><i style="display:block;width:3px;height:24px;background:#fff;border-radius:2px"></i><i style="display:block;width:3px;height:9px;background:#fff;border-radius:2px"></i></div>
+      <span style="font:700 15px Inter;color:#fff;">0:12</span>
+    </div>
+  </div></div>
+
+</div>
+</body>
+</html>

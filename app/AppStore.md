@@ -16,25 +16,26 @@ Paste into App Store Connect. Limits in brackets, checked.
 ## Version 1.0
 
 **Promotional text** [170]:
-You snooze a buzzer. You don't snooze them. Someone you love records your alarm and secretly picks the minute it rings.
+You snooze a buzzer. You don't snooze them. Someone you love records your alarm, secretly picks the minute, and makes you type their sentence to stop it.
 
 **Description** [4000]:
 You snooze a buzzer. You don't snooze them.
 
 Hey Sleepyhead lets someone you love wake you up. Tonight they record a voice message and pick the exact minute inside your wake window. You don't know what they'll say, or when. Tomorrow it rings, loud, with their voice.
 
-When it rings, tap Stop, or Reply: the front camera films your first words while their voice plays, and the clip goes straight back to them. Save it, keep it, post it.
+No snooze button: they write a sentence, emojis included, and until you've typed it the alarm comes back every 3 minutes. The front camera films you typing it half asleep, typos and all, with what you type drawn on the clip. You always see when it's filming, and the clip is only sent if you choose to.
 
-They can also make you work for it. They write a sentence, and until you've typed it, the alarm comes back every 3 minutes. The camera films you typing it half asleep, typos and all, with what you type drawn on the clip. You always see when it's filming, and the clip is only sent if you choose to.
+Every reply lands in your Mornings: their face the minute they woke, and yours, from both sides.
 
 Made for long-distance couples in different time zones, and for anyone who wakes up better to a voice they love than to a beep.
 
 - Pair with one 6-letter code. No account, no email.
-- Set your wake window. They choose the minute inside it.
-- Voices are made loud enough to actually wake you.
-- "Type it to stop it": a sentence they choose, and an alarm that comes back until you've typed it.
+- Your mornings: a wake window for each day of the week, and days off.
+- Their side: record a voice, pick the minute, or tap Surprise me. Save a voice to send again another night.
+- "Type it to stop it": up to 40 characters and 3 emojis, and an alarm that comes back until it's typed.
 - Real alarms: they ring on silent and in Focus, like the Clock app.
 - Never a silent morning: if they forget, a backup rings at the end of your window with their last voice.
+- Each time shown in its own clock: theirs in their time zone, yours in yours.
 - Unpair and delete everything in one tap.
 
 **Keywords** [100]:
@@ -45,16 +46,29 @@ alarm,long distance,couple,voice,wake up,boyfriend,girlfriend,partner,morning,re
 ## App Review information
 
 - **Sign-in required**: No.
-- **Notes**:
-  This app needs two people, so a demo partner is built in. On the first screen, type any name, tap "I have a code" and
-  enter DEMO42. You'll be paired with Sam, who has already set your alarm to ring 2 minutes later with a voice message.
-  Allow alarms when asked, lock the phone and wait. Sam also wrote a sentence to type ("I'm up, I promise"): when it
-  rings, tap "I'm up" and type that sentence (capitals and punctuation don't matter). The front camera films while you
-  type, with a red "Filming" label, and afterwards you choose Send or Don't send. If you tap Stop instead, the alarm
-  rings again 3 minutes later, five times at most, until the sentence is typed: open the app and tap "Type it and end
-  it". "Record Sam's alarm" on the main screen shows the other side: record a voice, pick a minute, and optionally
-  write a sentence. "Unpair and delete everything" in Settings erases all data. Voices and clips are only ever shared
-  with the one paired person.
+- **Notes** (paste the block as is):
+
+```text
+This app needs two people, so a demo partner is built in. No account is needed.
+
+HOW TO TEST
+1. On the first screen, type any name, tap "I have a code" and enter DEMO42. You're now paired with Sam.
+2. Tap "Allow alarms". Sam's alarm, with a voice message, rings 2 minutes later. Lock the phone and wait.
+3. When it rings, tap "I'm up" and type Sam's sentence: I'm up, I promise
+   (capitals and punctuation don't matter).
+4. The front camera films while you type, with a red "Filming" label. Afterwards you choose Send or Don't send.
+
+IF YOU TAP STOP INSTEAD
+The alarm rings again 3 minutes later, five times at most, until the sentence is typed. Open the app and tap "Type it and end it".
+
+THE OTHER SIDE
+- "Record Sam's alarm" on the main screen: record a voice, pick a minute, and optionally write a sentence.
+- The ⏰ row: set your own wake window for each day.
+
+PRIVACY
+- Settings (the gear) > "Unpair and delete everything" erases all data.
+- Voices and clips are only ever shared with the one paired person.
+```
 
 ## App privacy (nutrition label)
 
@@ -62,6 +76,9 @@ Data collected, all used for **App Functionality** only, **linked to the user** 
 - Contact Info → Name (the first name typed)
 - User Content → Audio Data (voice messages)
 - User Content → Photos or Videos (reply clips)
+- User Content → Other User Content (the sentence they write to type)
+- Identifiers → User ID (the random id and token the server gives each person)
+- Other Data (time zone and wake windows)
 - Identifiers → Device ID: **no** (the push token isn't one)
 
 ## Age rating
@@ -71,4 +88,7 @@ voice and video between two people who paired with a code, with no public profil
 
 ## Screenshots
 
-6.9" iPhone (1320 × 2868), 3 to 5: the alarm ringing, Record their alarm, the home screen with the 🤫 line, the Reply camera.
+In `design/shots/out/`: `ios-6.9/` (1320 × 2868) and `ios-6.3/` (1206 × 2622), 01 to 05 in this order. Source:
+`design/shots/set.html` (`?p=N` shows panel N alone; render with headless Chrome at 440 × 956, scale 3).
+1. Your alarm, in their voice · 2. They pick the secret minute · 3. No snooze. Just type it · 4. Every morning, a face
+to keep · 5. Long distance? Wake them up.

@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hey Sleepyhead · App Store screenshots</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:ital,wght@0,700;0,800;0,900;1,900&family=Inter:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Direction A: lavender panels, heavy rounded headline with one italic violet word underlined by hand,
+     a big soft-edged face or a white app sheet as the hero, cards floating slightly tilted. 440 x 956 panels,
+     exported at 3x = 1320 x 2868. */
+  :root { --ink:#17132A; --soft:#5d5776; --violet:#6A31E1; --violet2:#8B6BFF; --lav:#F5F0FD; --peach:#FFF1E4; --peachInk:#8A4B22; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #e9e7ee; font-family: Inter, -apple-system, sans-serif; }
+  #stage { display: flex; gap: 32px; padding: 32px; width: max-content; }
+  .panel { position: relative; width: 440px; height: 956px; overflow: hidden; border-radius: 34px;
+           background: linear-gradient(180deg,#E4DCFD 0%,#F1ECFF 100%); }
+  body.one #stage { padding: 0; gap: 0; }
+  body.one .panel { border-radius: 0; display: none; }
+  body.one .panel.on { display: block; }
+  .abs { position: absolute; }
+  .h { position: absolute; left: 34px; right: 30px; top: 58px; font: 900 50px/1.04 Nunito; color: var(--ink); letter-spacing: -1px; }
+  .h em { font-style: italic; color: var(--violet); position: relative; white-space: nowrap; }
+  .h em svg { position: absolute; left: -2px; bottom: -13px; width: calc(100% + 6px); height: 18px; }
+  .sub { position: absolute; left: 36px; right: 30px; font: 700 19px/1.3 Nunito; color: var(--soft); }
+  .sys { font-family: system-ui, Inter, sans-serif; }
+
+  /* the lock-screen alarm card (redrawn: AlarmKit can't be captured) */
+  .alarm { position: absolute; padding: 18px; border-radius: 30px; background: rgba(32,27,48,.94); color: #fff;
+           box-shadow: 0 24px 60px rgba(40,20,90,.35); font-family: system-ui, Inter, sans-serif; }
+  .alarm .row { display: flex; align-items: center; gap: 12px; }
+  .alarm .icon { width: 42px; height: 42px; border-radius: 11px; }
+  .alarm .t { font-size: 18px; font-weight: 700; }
+  .alarm .s { font-size: 14px; color: #b9b5c5; }
+  .wave { margin-left: auto; display: flex; gap: 3px; align-items: center; height: 26px; }
+  .wave i { width: 3px; border-radius: 2px; background: #c4b2ff; display: block; }
+  .alarm .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+  .alarm .btns div { height: 52px; border-radius: 26px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 17px; font-weight: 700; }
+
+  /* a white app sheet */
+  .sheet { position: absolute; background: #fff; border-radius: 30px; box-shadow: 0 26px 60px rgba(60,30,140,.16); overflow: hidden; }
+  .lbl { font: 700 11px Inter; letter-spacing: .08em; text-transform: uppercase; color: #625C7A; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 20px;
+          background: var(--lav); color: #5B24CF; font: 800 17px Nunito; border: 1px solid rgba(91,36,207,.14); white-space: nowrap; }
+  .chip.peach { background: var(--peach); color: var(--peachInk); border-color: rgba(138,75,34,.16); }
+  .chip.face { color: var(--ink); padding-left: 4px; }
+  .chip.face img { width: 32px; height: 32px; border-radius: 16px; object-fit: cover; object-position: 50% 22%; }
+  .pill { height: 52px; border-radius: 26px; display: flex; align-items: center; justify-content: center; gap: 8px;
+          font: 700 17px system-ui, Inter, sans-serif; background: var(--violet); color: #fff; box-shadow: 0 8px 18px rgba(106,49,225,.28); }
+  .tile { position: absolute; width: 150px; height: 200px; border-radius: 22px; overflow: hidden; background: #fff; padding: 7px 7px 0;
+          box-shadow: 0 18px 40px rgba(40,20,90,.22); }
+  .tile img { width: 100%; height: 150px; border-radius: 16px; object-fit: cover; object-position: 50% 25%; display: block; }
+  .tile.big { width: 190px; height: 262px; }
+  .tile.big img { height: 200px; }
+  .tile.back { width: 190px; height: 262px; box-shadow: 0 10px 24px rgba(40,20,90,.14); }
+  .tile b { display: block; font: 800 15px Nunito; color: var(--ink); margin: 7px 4px 0; }
+  .tile span { display: block; font: 600 12px Inter; color: #7d7891; margin: 0 4px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <symbol id="ul" viewBox="0 0 150 18" preserveAspectRatio="none"><path d="M4 11 C40 3, 90 17, 146 6" fill="none" stroke="#8B6BFF" stroke-width="6" stroke-linecap="round"/></symbol>
+  <symbol id="kb" viewBox="0 0 24 16"><rect x="1" y="1" width="22" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 5h.01M9 5h.01M13 5h.01M17 5h.01M7 11h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5z" fill="currentColor"/></symbol>
+  <symbol id="dice" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8.5" cy="8.5" r="1.4" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.4" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.4" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.4" fill="currentColor"/></symbol>
+</defs></svg>
+<div id="stage">
+
+  <!-- 1 · HOOK -->
+  <div class="panel" id="p1">
+    <div class="h">Your alarm,<br>in their <em>voice<svg><use href="#ul"/></svg></em></div>
+    <div class="sub" style="top:192px;">Someone you love records it.</div>
+    <img class="abs" src="assets/face7.jpg" style="left:-20px;top:236px;width:480px;height:720px;object-fit:cover;object-position:50% 20%;
+         -webkit-mask-image: linear-gradient(transparent 0%, #000 14%, #000 100%);">
+    <div class="alarm" style="left:22px;right:22px;bottom:40px;transform:rotate(-2deg);">
+      <div class="row"><img class="icon" src="assets/icon-hey-1254.png"><div><div class="t">Maya says hey</div><div class="s">Alarm · 6:17</div></div>
+        <div class="wave"><i style="height:10px"></i><i style="height:20px"></i><i style="height:14px"></i><i style="height:26px"></i><i style="height:8px"></i><i style="height:18px"></i></div></div>
+      <div class="btns"><div style="background:#7C55F2"><svg width="20" height="14" style="color:#fff"><use href="#kb"/></svg> I'm up</div><div style="background:#4a4757">Stop</div></div>
+    </div>
+  </div>
+
+  <!-- 2 · EXPLAIN: they pick the minute -->
+  <div class="panel" id="p2">
+    <div class="h">They pick the<br><em>secret<svg><use href="#ul"/></svg></em> minute</div>
+    <div class="sub" style="top:192px;">Between 6:00 and 6:30.<br>You never know when.</div>
+    <div class="sheet sys" style="left:26px;right:26px;top:282px;bottom:-30px;padding:20px 22px;">
+      <div style="text-align:center;font:700 17px system-ui;color:var(--ink);">Maya's alarm</div>
+      <div class="lbl" style="margin-top:22px;">Your voice</div>
+      <div style="margin-top:8px;display:flex;align-items:center;gap:12px;padding:10px;border-radius:22px;background:var(--lav);">
+        <div style="width:44px;height:44px;border-radius:22px;background:var(--violet);color:#fff;display:flex;align-items:center;justify-content:center;"><svg width="15" height="15"><use href="#play"/></svg></div>
+        <div style="display:flex;gap:3px;align-items:center;height:30px;flex:1;">
+          <i style="width:3px;height:8px;background:#6A31E1;border-radius:2px"></i><i style="width:3px;height:16px;background:#6A31E1;border-radius:2px"></i><i style="width:3px;height:24px;background:#6A31E1;border-radius:2px"></i><i style="width:3px;height:12px;background:#6A31E1;border-radius:2px"></i><i style="width:3px;height:28px;background:#6A31E1;border-radius:2px"></i><i style="width:3px;height:18px;background:#6A31E1;border-radius:2px"></i><i style="width:3px;height:10px;background:#6A31E1;border-radius:2px"></i><i style="width:3px;height:22px;background:#6A31E1;border-radius:2px"></i><i style="width:3px;height:14px;background:#6A31E1;border-radius:2px"></i><i style="width:3px;height:8px;background:#6A31E1;border-radius:2px"></i><i style="width:3px;height:20px;background:#6A31E1;border-radius:2px"></i><i style="width:3px;height:12px;background:#6A31E1;border-radius:2px"></i></div>
+        <span style="font:600 14px system-ui;color:#4A4462;">0:07</span>
+      </div>
+      <div style="margin-top:24px;display:flex;justify-content:space-between;align-items:center;"><span class="lbl">Rings tomorrow at</span></div>
+      <div style="display:flex;align-items:baseline;gap:12px;margin-top:4px;">
+        <span style="font:900 76px/1 Nunito;color:#5B24CF;letter-spacing:-2px;">6:23</span>
+        <span style="font:500 15px/1.3 system-ui;color:#625C7A;">their time<br>1:53 for you</span>
+      </div>
+      <div style="position:relative;margin-top:16px;height:30px;">
+        <div class="abs" style="left:0;right:0;top:13px;height:5px;border-radius:3px;background:#ECE8F5;"></div>
+        <div class="abs" style="left:0;width:77%;top:13px;height:5px;border-radius:3px;background:#6A31E1;"></div>
+        <div class="abs" style="left:calc(77% - 15px);top:0;width:30px;height:30px;border-radius:15px;background:#fff;box-shadow:0 2px 8px rgba(23,19,42,.25);"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font:500 13px system-ui;color:#625C7A;margin-top:4px;"><span>6:00</span><span>6:30</span></div>
+      <div class="lbl" style="margin-top:22px;">Make Maya type it</div>
+      <div style="margin-top:8px;height:50px;border-radius:16px;background:var(--lav);border:1px solid #E7DFFB;display:flex;align-items:center;padding:0 14px;font:600 16px system-ui;color:var(--ink);">Good morning sunshine ☀️<span style="margin-left:auto;font-size:12px;color:#625C7A;">23/40</span></div>
+      <div class="pill" style="position:absolute;left:22px;right:22px;bottom:56px;">Send to Maya</div>
+    </div>
+    <!-- the dice, popping out of the sheet -->
+    <div class="chip" style="position:absolute;right:16px;top:446px;height:48px;font-size:18px;background:#fff;box-shadow:0 14px 30px rgba(60,30,140,.22);transform:rotate(5deg);"><svg width="20" height="20"><use href="#dice"/></svg>Surprise me</div>
+  </div>
+
+  <!-- 3 · BENEFIT: type it to stop it -->
+  <div class="panel" id="p3">
+    <div class="h">No snooze.<br>Just <em>type it<svg><use href="#ul"/></svg></em></div>
+    <div class="sub" style="top:192px;">Type their sentence to stop it,<br>half asleep, on camera.</div>
+    <div class="sheet" style="left:26px;right:26px;top:282px;bottom:-30px;background:#FFF6EC;padding:16px 16px 0;">
+      <div style="display:flex;justify-content:center;"><div class="sys" style="display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 14px;border-radius:17px;background:#fff;font:700 13px system-ui;color:var(--ink);"><span style="width:8px;height:8px;border-radius:4px;background:#FF3B30"></span>Filming <span style="color:#625C7A;font-weight:600">· only Sam sees it</span></div></div>
+      <div class="sys" style="margin-top:12px;font:600 13px system-ui;color:#625C7A;">Type what Sam wrote to end the alarm</div>
+      <div style="font:900 25px/1.15 Nunito;color:var(--ink);margin-top:2px;">Good morning sunshine ☀️</div>
+      <div style="position:relative;margin-top:12px;height:340px;border-radius:24px;overflow:hidden;">
+        <img src="assets/face6.jpg" style="width:100%;height:100%;object-fit:cover;object-position:50% 100%;">
+        <div class="abs" style="left:0;right:0;bottom:0;height:120px;background:linear-gradient(transparent,rgba(0,0,0,.45));"></div>
+        <div class="abs" style="left:16px;right:16px;bottom:16px;font:900 30px/1.1 Nunito;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.6);">Good morning sunshin<span style="display:inline-block;width:3px;height:28px;background:#fff;vertical-align:-4px;margin-left:2px;"></span></div>
+      </div>
+      <!-- the keyboard -->
+      <div class="sys" style="margin:12px -16px 0;background:#D3D5DB;padding:9px 4px 0;height:260px;">
+        <div style="display:flex;gap:5px;justify-content:center;">
+          <script>document.write([...'qwertyuiop'].map(c=>`<div style="width:30px;height:40px;border-radius:6px;background:#fff;box-shadow:0 1px 0 rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;font:400 20px system-ui;color:#111">${c}</div>`).join(''))</script>
+        </div>
+        <div style="display:flex;gap:5px;justify-content:center;margin-top:10px;">
+          <script>document.write([...'asdfghjkl'].map(c=>`<div style="width:30px;height:40px;border-radius:6px;background:#fff;box-shadow:0 1px 0 rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;font:400 20px system-ui;color:#111">${c}</div>`).join(''))</script>
+        </div>
+        <div style="display:flex;gap:5px;justify-content:center;margin-top:10px;">
+          <script>document.write([...'zxcvbnm'].map(c=>`<div style="width:30px;height:40px;border-radius:6px;background:#fff;box-shadow:0 1px 0 rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;font:400 20px system-ui;color:#111">${c}</div>`).join(''))</script>
+        </div>
+        <div style="display:flex;gap:5px;justify-content:center;margin-top:10px;">
+          <div style="width:80px;height:40px;border-radius:6px;background:#ABB0BA;display:flex;align-items:center;justify-content:center;font:400 16px system-ui;color:#111">123</div>
+          <div style="width:170px;height:40px;border-radius:6px;background:#fff;box-shadow:0 1px 0 rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;font:400 16px system-ui;color:#111">space</div>
+          <div style="width:80px;height:40px;border-radius:6px;background:#ABB0BA;display:flex;align-items:center;justify-content:center;font:400 16px system-ui;color:#111">return</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4 · BENEFIT: the mornings -->
+  <div class="panel" id="p4">
+    <div class="h">Every morning,<br>a face to <em>keep<svg><use href="#ul"/></svg></em></div>
+    <div class="sub" style="top:192px;">Your Mornings, from both sides.</div>
+    <div class="tile back" style="left:34px;top:268px;transform:rotate(-12deg);"></div>
+    <div class="tile back" style="left:28px;top:272px;transform:rotate(-1deg);"></div>
+    <div class="tile big" style="left:22px;top:272px;transform:rotate(-6deg);"><img src="assets/face1.jpg"><b>Maya</b><span>Mon 30 · 6:24</span></div>
+    <div class="tile back" style="left:222px;top:396px;transform:rotate(11deg);"></div>
+    <div class="tile back" style="left:230px;top:402px;transform:rotate(0deg);"></div>
+    <div class="tile big" style="left:226px;top:402px;transform:rotate(5deg);"><img src="assets/face8.jpg" style="object-position:50% 45%;"><b>You</b><span>Sun 29 · 7:02</span></div>
+    <div class="abs" style="left:40px;top:612px;width:180px;height:190px;border-radius:22px;border:2.5px dashed #b4a8d6;background:rgba(255,255,255,.7);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;transform:rotate(-2deg);">
+      <div style="font-size:30px;">🤫</div><div style="font:800 16px Nunito;color:var(--ink);">Tomorrow</div><div style="font:600 13px Inter;color:#7d7891;">6:23</div>
+    </div>
+    <div class="abs" style="left:0;right:0;top:850px;display:flex;justify-content:center;">
+      <div style="display:flex;align-items:center;gap:8px;height:48px;padding:0 20px;border-radius:24px;background:#fff;box-shadow:0 12px 28px rgba(60,30,140,.16);font:800 17px Nunito;color:var(--ink);">⚡ Maya's fastest: 38 s after the alarm</div>
+    </div>
+  </div>
+
+  <!-- 5 · CLOSE: long distance -->
+  <div class="panel" id="p5">
+    <div class="h" style="line-height:1.22;"><em>Long distance?<svg><use href="#ul"/></svg></em><br>Wake them up.</div>
+    <div class="sub" style="top:212px;">No account. Delete everything<br>in one tap.</div>
+    <div class="sheet" style="left:26px;right:26px;top:322px;bottom:-30px;padding:22px 22px;background:linear-gradient(180deg,#EAE3FD 0%,#fff 46%);">
+      <img src="assets/hey-wordmark.png" style="height:44px;">
+      <div style="margin-top:22px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 8px;font:800 26px/1.1 Nunito;color:var(--ink);">
+        <span>Your</span><span>voice</span>
+        <span class="chip"><svg width="12" height="12"><use href="#play"/></svg>0:07</span>
+        <span>wakes</span>
+        <span class="chip face"><img src="assets/face1.jpg">Maya</span>
+        <span>up</span><span>in</span>
+        <span class="chip" style="font-variant-numeric:tabular-nums;">2:40:51</span>
+        <span>and</span><span>Maya</span><span>will</span><span>have</span><span>to</span><span>type</span>
+        <span class="chip peach">Good morning sunshine ☀️</span>
+      </div>
+      <div style="margin-top:26px;font:800 18px Nunito;color:var(--ink);">Mornings</div>
+      <div style="display:flex;gap:10px;margin-top:10px;">
+        <div style="width:96px;height:128px;border-radius:18px;border:2px dashed #b4a8d6;display:flex;flex-direction:column;align-items:center;justify-content:center;font:800 13px Nunito;color:var(--ink);"><span style="font-size:22px">🤫</span>Tomorrow</div>
+        <img src="assets/face1.jpg" style="width:96px;height:128px;border-radius:18px;object-fit:cover;object-position:50% 25%;">
+        <img src="assets/face8.jpg" style="width:96px;height:128px;border-radius:18px;object-fit:cover;object-position:50% 55%;">
+      </div>
+      <div class="sys" style="margin-top:26px;border-radius:16px;background:#F6F4FA;padding:15px 16px;font:500 17px system-ui;color:#E5484D;">Unpair and delete everything</div>
+      <div class="sys" style="margin:8px 16px 0;font:400 13px system-ui;color:#625C7A;">Deletes both of you, every voice and every reply.</div>
+    </div>
+    <!-- you, there; them, here: a dashed flight path between two clocks -->
+    <div class="abs sys" style="left:24px;top:274px;display:flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:17px;background:#fff;font:700 13px system-ui;color:var(--ink);box-shadow:0 8px 20px rgba(60,30,140,.14);">You · 23:12</div>
+    <svg class="abs" style="left:132px;top:262px" width="180" height="50"><path d="M4 30 C60 2, 120 2, 176 24" fill="none" stroke="#6A31E1" stroke-width="2.5" stroke-dasharray="3 8" stroke-linecap="round"/></svg>
+    <div class="abs sys" style="right:24px;top:278px;display:flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:17px;background:#fff;font:700 13px system-ui;color:var(--ink);box-shadow:0 8px 20px rgba(60,30,140,.14);">Maya · 3:42 am</div>
+  </div>
+
+</div>
+<script>
+  // ?p=N shows panel N alone at 0,0, for export.
+  const n = new URLSearchParams(location.search).get('p');
+  if (n) { document.body.classList.add('one'); document.getElementById('p' + n).classList.add('on'); }
+</script>
+</body>
+</html>
