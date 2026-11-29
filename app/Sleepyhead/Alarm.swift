@@ -84,6 +84,7 @@ struct StopAlarmIntent: LiveActivityIntent {
   nonisolated func perform() async throws -> some IntentResult {
     if let id = UUID(uuidString: alarmID) { try? AlarmManager.shared.stop(id: id) }
     await Scheduler.afterRing()
+    await AppModel.shared.reloadLocal()  // if the app is on screen, Home now says the alarm is coming back
     return .result()
   }
 }
@@ -99,6 +100,9 @@ struct ReplyIntent: LiveActivityIntent {
   nonisolated func perform() async throws -> some IntentResult {
     if let id = UUID(uuidString: alarmID) { try? AlarmManager.shared.stop(id: id) }
     UserDefaults.standard.set(alarmID, forKey: Keys.pendingReply)
+    // Told directly, not only on the app coming forward: the alarm can ring over the app while it's already on
+    // screen, and then nothing "opens".
+    await AppModel.shared.openPendingReply()
     await Scheduler.afterRing()
     return .result()
   }

@@ -93,6 +93,15 @@ final class AppModel {
   private(set) var replyThumbnail: UIImage?
   private var thumbnailFor: String?
 
+  /// The alarm's second button asked for the reply or typing screen. Safe to call from both sides of the race:
+  /// the button's own code, and the app coming forward.
+  func openPendingReply() {
+    reloadLocal()  // the screen needs to know whether a sentence is waiting
+    guard let pending = defaults.string(forKey: Keys.pendingReply) else { return }
+    defaults.removeObject(forKey: Keys.pendingReply)
+    replying = pending
+  }
+
   func reloadLocal() {
     gate = Gate.stored.flatMap { $0.isLive ? $0 : nil }
     let id = defaults.string(forKey: Keys.lastVoiceAlarm)

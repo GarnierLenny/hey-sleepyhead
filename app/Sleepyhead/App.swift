@@ -1,3 +1,4 @@
+import AlarmKit
 import SwiftUI
 import os
 
@@ -88,13 +89,11 @@ struct RootView: View {
     ) { _ in
       ReplyView(model: model)
     }
+    // An alarm starting or stopping while the app is on screen changes what Home should say.
+    .task { for await _ in AlarmManager.shared.alarmUpdates { model.reloadLocal() } }
     .onChange(of: scenePhase, initial: true) { _, phase in
       guard phase == .active else { return }
-      model.reloadLocal()  // before the reply screen opens: it needs to know if a sentence is waiting
-      if let pending = UserDefaults.standard.string(forKey: Keys.pendingReply) {
-        UserDefaults.standard.removeObject(forKey: Keys.pendingReply)
-        model.replying = pending
-      }
+      model.openPendingReply()
       Task {
         await model.checkPermissions()
         await model.refresh()

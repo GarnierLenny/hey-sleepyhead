@@ -67,6 +67,12 @@ final class ReplyCamera: NSObject {
     startedAt = .now
     phase = .recording
     #if !targetEnvironment(simulator)
+      // Starting with no live camera connection throws: fail softly, the typing still works without a film.
+      guard session.isRunning, output.connection(with: .video)?.isActive == true else {
+        startedAt = nil
+        phase = .failed("The camera isn't ready.")
+        return
+      }
       output.maxRecordedDuration = CMTime(seconds: limit, preferredTimescale: 600)
       let file = URL.temporaryDirectory.appending(path: "reply-\(UUID().uuidString.prefix(8)).mov")
       output.startRecording(to: file, recordingDelegate: self)
