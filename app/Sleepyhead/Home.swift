@@ -171,14 +171,18 @@ struct HomeView: View {
         Caption("Only \(name) sees it.")
       }
     } else if let sent = sent(state) {
-      Moment(title: "\(name) has no idea. 🤫") {
-        Text("Your voice wakes \(name) at \(Clock.time(sent.fireAt, in: partner.timeZone))\(Clock.sameClock(as: partner.timeZone) ? "" : " their time").")
-          .font(.body)
-          .foregroundStyle(Palette.secondary)
-        Countdown(to: sent.fireAt).padding(.top, 16)
+      // One sentence, the countdown in the middle of it.
+      Moment(title: "Your voice wakes \(name) up in") {
+        Countdown(
+          to: sent.fireAt,
+          caption: "at \(Clock.time(sent.fireAt, in: partner.timeZone))\(Clock.sameClock(as: partner.timeZone) ? "" : " their time")")
+        Text("But \(name) doesn't know that 🤫")
+          .font(.system(size: 22, weight: .semibold, design: .rounded))
+          .foregroundStyle(Palette.ink)
+          .padding(.top, 8)
         if let say = sent.say, !say.isEmpty {
           VStack(alignment: .leading, spacing: 2) {
-            Text("\(name) has to type").font(.footnote.weight(.semibold)).foregroundStyle(Palette.peachInk)
+            Text("\(name) will have to type").font(.footnote.weight(.semibold)).foregroundStyle(Palette.peachInk)
             Text(say).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
           }
           .padding(.horizontal, 16)
@@ -500,6 +504,7 @@ struct SettingsSheet: View {
 /// The time left until their alarm rings, ticking every second.
 struct Countdown: View {
   let to: Date
+  var caption = "until it rings"
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -511,7 +516,7 @@ struct Countdown: View {
           .foregroundStyle(Palette.violetText)
           .contentTransition(.numericText(countsDown: true))
           .animation(.settle, value: left)
-        Text("until it rings").font(.body).foregroundStyle(Palette.secondary)
+        Text(caption).font(.body).foregroundStyle(Palette.secondary)
       }
       .accessibilityElement(children: .ignore)
       .accessibilityLabel("Rings in \(left / 3600) hours \(left % 3600 / 60) minutes")
