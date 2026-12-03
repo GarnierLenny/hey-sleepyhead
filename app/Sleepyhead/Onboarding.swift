@@ -73,16 +73,22 @@ struct OnboardingView: View {
       Screen {
         Wordmark().frame(minHeight: 44)
         // The first screen anyone sees arrives piece by piece. The buttons below never wait for it.
-        hero.padding(.top, 10).enter(0)
-        Display(
-          Text("\(Text("You snooze a buzzer.").foregroundStyle(Palette.secondary))\nYou don't snooze them."), size: 34
-        )
-        .padding(.top, 22)
-        .enter(1)
-        Lead("Someone you love records your alarm and secretly picks the minute it rings.").padding(.top, 10).enter(2)
+        hero.padding(.top, 16).enter(0)
+        // One colour: the two lines already contrast in meaning, a grey first line read as disabled.
+        Display("You snooze a buzzer.\nYou don't snooze them.", size: 34)
+          .padding(.top, 24)
+          .enter(1)
+        // One idea. "Never later than this" waits on the wake-up screen, where that worry comes up.
+        Text("Someone you love records your alarm and picks the minute it rings.")
+          .font(.body)
+          .foregroundStyle(Palette.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .padding(.top, 12)
+          .enter(2)
 
         Group {
-          Text("Your first name").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.secondary).padding(.top, 18)
+          // 32 above: the pitch ends here, the form starts.
+          Text("Your first name").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.secondary).padding(.top, 32)
           TextField("First name", text: $name)
             .textContentType(.givenName)
             .submitLabel(.done)
@@ -132,15 +138,11 @@ struct OnboardingView: View {
 
   /// The product in one picture: their voice, pinned on your sleepy face.
   private var hero: some View {
-    CameraStandIn.room
+    // Two eyes just opening (an AI-made selfie, design/faces/…-06-eyes, cropped), filling the whole card.
+    Color.clear
       .frame(height: 224)
-      .overlay(alignment: .trailing) {
-        SleepyFace()
-          .stroke(.white.opacity(0.88), style: StrokeStyle(lineWidth: 4, lineCap: .round))
-          .frame(width: 230, height: 300)
-          .offset(x: 14, y: 30)
-      }
-      .overlay(alignment: .topLeading) { VoiceCard(name: "Sam", caption: "A 0:12 message", played: played).padding(12) }
+      .background { Image("HeroEyes").resizable().scaledToFill() }
+      .overlay(alignment: .topLeading) { VoiceCard(name: "Sam", caption: "0:12", played: played, compact: true).padding(12) }
       .clipShape(RoundedRectangle(cornerRadius: 28))
       .task {
         guard played != nil else { return }

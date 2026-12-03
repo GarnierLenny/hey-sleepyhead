@@ -317,40 +317,17 @@ struct Bars: View {
   ]
 }
 
-/// A line drawing of a sleepy face, standing in for a camera frame where there is none (onboarding, the simulator).
-struct SleepyFace: Shape {
-  func path(in rect: CGRect) -> Path {
-    let scale = min(rect.width / 200, rect.height / 260)
-    let dx = rect.midX - 100 * scale, dy = rect.midY - 130 * scale
-    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: dx + x * scale, y: dy + y * scale) }
-    var path = Path()
-    path.move(to: p(40, 112))
-    path.addCurve(to: p(162, 108), control1: p(46, 52), control2: p(154, 48))
-    path.move(to: p(60, 70))
-    path.addCurve(to: p(86, 54), control1: p(72, 58), control2: p(80, 64))
-    path.move(to: p(104, 52))
-    path.addCurve(to: p(132, 66), control1: p(112, 62), control2: p(124, 58))
-    path.addEllipse(in: CGRect(origin: p(39, 66), size: CGSize(width: 124 * scale, height: 148 * scale)))
-    path.move(to: p(70, 136))
-    path.addQuadCurve(to: p(94, 136), control: p(82, 147))
-    path.move(to: p(108, 136))
-    path.addQuadCurve(to: p(132, 136), control: p(120, 147))
-    path.addEllipse(in: CGRect(origin: p(94, 169), size: CGSize(width: 14 * scale, height: 18 * scale)))
-    path.move(to: p(0, 255))
-    path.addCurve(to: p(200, 255), control1: p(40, 226), control2: p(160, 226))
-    return path
-  }
-}
-
-/// A warm room, standing in for the camera where there is no camera frame.
+/// A sleepy selfie standing in for the camera where there is none (the simulator); `room` is the warm backdrop
+/// behind a face that hasn't loaded yet.
 struct CameraStandIn: View {
   static let room = LinearGradient(
     colors: [Color(hex: 0xA39486), Color(hex: 0x6E6158), Color(hex: 0x2E2824)],
     startPoint: .topLeading, endPoint: .bottomTrailing)
 
   var body: some View {
-    Self.room
-      .overlay(SleepyFace().stroke(.white.opacity(0.85), style: StrokeStyle(lineWidth: 3.5, lineCap: .round)).padding(8))
+    Color.clear
+      .overlay(Image("WakingFace").resizable().scaledToFill())
+      .clipped()
       .accessibilityHidden(true)
   }
 }
@@ -360,9 +337,11 @@ struct VoiceCard: View {
   var name: String
   var caption: String
   var played: Int? = nil  // bars already played, when their voice is playing
+  /// One line under the bars ("Sam · 0:12"), the card only as tall as that: where it sits on a face.
+  var compact = false
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: compact ? 8 : 6) {
       HStack(alignment: .center, spacing: 3) {
         ForEach(Array(Bars.sample.prefix(12).enumerated()), id: \.offset) { index, level in
           Capsule()
@@ -373,12 +352,18 @@ struct VoiceCard: View {
       .frame(height: 46)
       .animation(.linear(duration: 0.12), value: played)
       .accessibilityHidden(true)
-      Spacer(minLength: 0)
-      Text(name).font(.subheadline.weight(.bold)).foregroundStyle(Color(hex: 0x17132A))
-      Text(caption).font(.caption).foregroundStyle(Color(hex: 0x625C7A)).fixedSize(horizontal: false, vertical: true)
+      if compact {
+        Text("\(Text(name).bold().foregroundStyle(Color(hex: 0x17132A))) \(Text("· \(caption)").foregroundStyle(Color(hex: 0x625C7A)))")
+          .font(.subheadline)
+          .lineLimit(1)
+      } else {
+        Spacer(minLength: 0)
+        Text(name).font(.subheadline.weight(.bold)).foregroundStyle(Color(hex: 0x17132A))
+        Text(caption).font(.caption).foregroundStyle(Color(hex: 0x625C7A)).fixedSize(horizontal: false, vertical: true)
+      }
     }
     .padding(12)
-    .frame(width: 112, height: 146, alignment: .leading)
+    .frame(width: 112, height: compact ? nil : 146, alignment: .leading)
     .background(.white, in: RoundedRectangle(cornerRadius: 20))
     .shadow(color: .black.opacity(0.3), radius: 12, y: 8)
     .accessibilityElement(children: .combine)

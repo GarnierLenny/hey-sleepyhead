@@ -110,7 +110,8 @@ struct DaySheet: View {
   }
 
   private var minutes: Int { Clock.minute(of: to) - Clock.minute(of: from) }
-  private var valid: Bool { (15...180).contains(minutes) }
+  /// Past an hour, a secret minute starts costing sleep: a regular wake time is what the body clock runs on.
+  private var valid: Bool { (15...60).contains(minutes) }
   private var partner: String { model.state?.partner?.name ?? "They" }
 
   var body: some View {
@@ -129,7 +130,7 @@ struct DaySheet: View {
         Text(
           valid
             ? "\(Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .wide))). \(partner) picks the minute inside it."
-            : "A range lasts 15 minutes to 3 hours, on the same day."
+            : "A range lasts 15 minutes to 1 hour, on the same day."
         )
         .font(.subheadline)
         .foregroundStyle(valid ? Palette.secondary : Palette.liveText)
@@ -291,8 +292,11 @@ struct SamView: View {
         DayDots(days: partner.days).padding(.top, 12)
         if let sent {
           VStack(alignment: .leading, spacing: 3) {
-            Text("Rings at \(Clock.time(sent.fireAt, in: zone)) with your voice").font(.subheadline.weight(.bold)).foregroundStyle(Palette.violetText)
-            if let say = sent.say, !say.isEmpty { Text("Type it: “\(say)”").font(.footnote).foregroundStyle(Palette.secondary) }
+            let what = model.sentSound.map { model.sentVoice == nil ? "\($0.emoji) \($0.name)" : "your voice over \($0.name)" } ?? "your voice"
+            Text("Rings at \(Clock.time(sent.fireAt, in: zone)) with \(what)").font(.subheadline.weight(.bold)).foregroundStyle(Palette.violetText)
+            if let say = sent.say, !say.isEmpty {
+              Text(sent.dare == true ? "Dare: “\(say)”" : "Type it: “\(say)”").font(.footnote).foregroundStyle(Palette.secondary)
+            }
           }
           .padding(12)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -328,7 +332,7 @@ struct SamView: View {
           Text(alarm.created.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))).font(.subheadline.weight(.bold)).foregroundStyle(Palette.ink)
           Text(Duration.seconds(alarm.duration.rounded()).formatted(.time(pattern: .minuteSecond))).font(.footnote).monospacedDigit().foregroundStyle(Palette.secondary)
         }
-        Text(alarm.say.isEmpty ? "No sentence" : "“\(alarm.say)”")
+        Text(alarm.say.isEmpty ? "No mission" : alarm.dare == true ? "Dare: “\(alarm.say)”" : "“\(alarm.say)”")
           .font(.footnote)
           .foregroundStyle(alarm.say.isEmpty ? Palette.secondary.opacity(0.7) : Palette.secondary)
           .lineLimit(1)

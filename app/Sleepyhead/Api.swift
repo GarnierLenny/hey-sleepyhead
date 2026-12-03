@@ -24,6 +24,8 @@ struct AlarmRef: Codable, Equatable {
   var fireAt: Date
   /// The sentence to type before the alarm stops coming back, when whoever set it wrote one.
   var say: String?
+  /// `say` is a dare instead: something to do on camera, filmed, before the alarm stops coming back.
+  var dare: Bool?
   /// When that sentence was typed.
   var doneAt: Date?
 }
@@ -70,6 +72,7 @@ struct ApiError: LocalizedError {
     case "no_microphone": "The microphone is off for Hey Sleepyhead. Turn it on in Settings to record."
     case "empty_recording": "That recording came out empty. Try again."
     case "recording_failed": "The recording didn't start. Try again."
+    case "no_sound": "That sound didn't load. Pick another one."
     case "clip_too_big": "That clip is too long to send. Try a shorter one."
     case "not_found": "That alarm is gone, so there's nothing to answer."
     case "pair_full": "That code already has two people."

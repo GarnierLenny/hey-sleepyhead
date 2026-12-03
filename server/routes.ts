@@ -16,10 +16,12 @@ import { cleanSay } from "./say.ts";
 //   DELETE /me                      unpair and erase both people and everything they sent (Apple requires it).
 //   POST /demo                      demo pairs only: Sam's alarm, again, 2 minutes from now (the app calls it once
 //                                   alarms are allowed, so a reviewer never misses it).
-//   POST /alarm?fireAt=<ISO>&say=   body: the voice (.caf). Sets my partner's next alarm, inside that day's window. `say`
+//   POST /alarm?fireAt=<ISO>&say=&dare=1
+//                                   body: the voice (.caf). Sets my partner's next alarm, inside that day's window. `say`
 //                                   is optional: a sentence they must type before the alarm stops coming back (40
-//                                   characters and 3 emojis at most).
-//   POST /done?alarmId=             I typed the sentence of that alarm: tells whoever set it.
+//                                   characters and 3 emojis at most). With dare=1 it's a dare instead: something they
+//                                   do on camera, filmed, before it stops coming back.
+//   POST /done?alarmId=             I typed the sentence (or did the dare) of that alarm: tells whoever set it.
 //   GET /alarm?id=                  the voice, for the two of them.
 //   POST /reply?alarmId=            body: the reply clip (.mp4). Goes to whoever recorded that alarm.
 //   GET /reply?id=                  the clip, for the two of them.
@@ -123,9 +125,9 @@ const person = (m: Member) => ({ name: m.name, tz: m.tz, window: window(m), sche
 const getMe = authed("me", async (_req, me) => {
   const partner = await partnerOf(me);
   const [p] = await sql`select code, demo from pairs where id = ${me.pair_id}`;
-  const [incoming] = await sql`select id, fire_at as "fireAt", say from alarms
+  const [incoming] = await sql`select id, fire_at as "fireAt", say, dare from alarms
     where to_member = ${me.id} and fire_at > now() - interval '30 minutes' order by created desc limit 1`;
-  const [sent] = await sql`select id, fire_at as "fireAt", say, done_at as "doneAt" from alarms
+  const [sent] = await sql`select id, fire_at as "fireAt", say, dare, done_at as "doneAt" from alarms
     where from_member = ${me.id} and fire_at > now() - interval '12 hours' order by created desc limit 1`;
   const [reply] = await sql`select id, alarm_id as "alarmId", created from replies
     where to_member = ${me.id} order by created desc limit 1`;
@@ -185,19 +187,22 @@ const sendAlarm = authed("alarm", async (req, me) => {
   if (!day) return json({ code: "day_off" }, 400);
   if (at < day.start || at > day.end) return json({ code: "outside_window" }, 400);
   const id = randomUUID();
+  const say = cleanSay(param(req, "say"));
+  const dare = say !== null && param(req, "dare") === "1"; // a dare needs its words
   await sql`delete from alarms where from_member = ${me.id} and fire_at > now()`; // one pending alarm per sender
-  await sql`insert into alarms (id, pair_id, from_member, to_member, fire_at, audio, say)
-    values (${id}, ${me.pair_id}, ${me.id}, ${partner.id}, ${fireAt}, ${audio}, ${cleanSay(param(req, "say"))})`;
+  await sql`insert into alarms (id, pair_id, from_member, to_member, fire_at, audio, say, dare)
+    values (${id}, ${me.pair_id}, ${me.id}, ${partner.id}, ${fireAt}, ${audio}, ${say}, ${dare})`;
   await push(partner.push_token, partner.push_env, `${me.name} recorded your next alarm 🤫`, { kind: "alarm", id });
   return json({ id, fireAt });
 });
 
 const done = authed("done", async (req, me) => {
   const [a] = await sql`update alarms set done_at = now()
-    where id = ${param(req, "alarmId")} and to_member = ${me.id} and done_at is null returning from_member`;
+    where id = ${param(req, "alarmId")} and to_member = ${me.id} and done_at is null returning from_member, dare`;
   if (!a) return json({ ok: true }); // already told, or not theirs: nothing to do
   const [to] = await sql`select push_token, push_env from members where id = ${a.from_member}`;
-  await push(to?.push_token ?? null, to?.push_env ?? null, `${me.name} typed it. They're up.`, { kind: "done" });
+  const said = a.dare ? `${me.name} did your dare. They're up.` : `${me.name} typed it. They're up.`;
+  await push(to?.push_token ?? null, to?.push_env ?? null, said, { kind: "done" });
   return json({ ok: true });
 });
 

@@ -8,6 +8,8 @@ struct SavedAlarm: Codable, Identifiable, Equatable {
   var created: Date
   var duration: TimeInterval
   var say: String
+  /// `say` is a dare. Optional: alarms saved by 1.0 have no such key.
+  var dare: Bool?
 }
 
 /// Every recording you send, newest first, kept in Application Support. Only on this phone: deleting the app or
@@ -27,7 +29,7 @@ final class SavedAlarms {
   func url(of alarm: SavedAlarm) -> URL { folder.appending(path: alarm.file) }
 
   @discardableResult
-  func add(voice: URL, duration: TimeInterval, say: String) -> SavedAlarm? {
+  func add(voice: URL, duration: TimeInterval, say: String, dare: Bool = false) -> SavedAlarm? {
     let id = UUID()
     let file = "\(id.uuidString.prefix(8)).caf"
     do {
@@ -36,7 +38,7 @@ final class SavedAlarms {
     } catch {
       return nil  // keeping a copy is a nicety: the alarm itself was already sent
     }
-    let alarm = SavedAlarm(id: id, file: file, created: .now, duration: duration, say: say)
+    let alarm = SavedAlarm(id: id, file: file, created: .now, duration: duration, say: say, dare: dare)
     all.insert(alarm, at: 0)
     save()
     return alarm

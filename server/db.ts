@@ -34,7 +34,8 @@ export function ensureTables() {
       created timestamptz not null default now());
     alter table alarms add column if not exists say text;
     alter table alarms add column if not exists done_at timestamptz;
-    alter table members add column if not exists schedule jsonb`)
+    alter table members add column if not exists schedule jsonb;
+    alter table alarms add column if not exists dare boolean not null default false`)
     .catch((e) => { ready = null; throw e; }); // a failed create retries on the next call
   return ready;
 }

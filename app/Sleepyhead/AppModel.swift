@@ -21,9 +21,9 @@ final class AppModel {
 
   // MARK: First run
 
-  /// Steps after pairing. Whoever starts the pair: wake time, alarms, invite. Whoever joins: wake time, then
-  /// straight to recording; their alarm permission comes after their first recording.
-  enum SetupStep: String { case wakeTime, alarms, invite, done }
+  /// Steps after pairing. Whoever starts the pair: wake time, alarms, the paywall, invite. Whoever joins: wake time,
+  /// then straight to recording; their alarm permission comes after their first recording. They never pay.
+  enum SetupStep: String { case wakeTime, alarms, paywall, invite, done }
   // An app set up before these steps existed has no stored step: it is done.
   private(set) var setup = SetupStep(rawValue: UserDefaults.standard.string(forKey: "setupStep") ?? "") ?? .done
   private(set) var startedThePair = UserDefaults.standard.object(forKey: "startedThePair") as? Bool ?? true
@@ -40,7 +40,7 @@ final class AppModel {
   }
 
   func finishAlarms() {
-    advance(to: startedThePair && state?.partner == nil ? .invite : .done)
+    advance(to: startedThePair && state?.partner == nil ? .paywall : .done)
   }
 
   // MARK: Permissions, re-read whenever the app comes forward
@@ -192,23 +192,34 @@ final class AppModel {
   /// The voice of the alarm you sent last, kept on this phone: Home plays it from the sentence.
   private(set) var sentVoiceID = UserDefaults.standard.string(forKey: "sentVoice")
   var sentVoice: SavedAlarm? { SavedAlarms.shared.all.first { $0.id.uuidString == sentVoiceID } }
+  /// The sound under (or instead of) that voice.
+  private(set) var sentSound = UserDefaults.standard.string(forKey: "sentSound").flatMap(AlarmSound.init(rawValue:))
 
+  /// `audio` is what rings (the voice, the sound, or one over the other); only `voice` is kept, to send again.
+  /// With `dare`, `say` is something to do on camera rather than a sentence to type.
   func send(
-    voice: URL, at fireAt: Date, say: String = "", saveAs duration: TimeInterval? = nil, reusing: SavedAlarm? = nil
+    audio: URL, voice: URL?, sound: AlarmSound?, at fireAt: Date, say: String = "", dare: Bool = false,
+    saveAs duration: TimeInterval? = nil, reusing: SavedAlarm? = nil
   ) async throws {
     guard let token else { return }
     var query = ["fireAt": fireAt.formatted(.iso8601)]
     if !say.isEmpty { query["say"] = say }
+    if dare, !say.isEmpty { query["dare"] = "1" }
     var req = URLRequest(url: Api.base.appending(path: "alarm").query(query))
     req.httpMethod = "POST"
-    req.httpBody = try Data(contentsOf: voice)
+    req.httpBody = try Data(contentsOf: audio)
     req.setValue("audio/x-caf", forHTTPHeaderField: "content-type")
     req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
     try await upload(req)
     // Every new recording is kept on this phone, to send again another night.
-    let used = duration.flatMap { SavedAlarms.shared.add(voice: voice, duration: $0, say: say) } ?? reusing
+    let saved = voice.flatMap { voice in
+      duration.flatMap { SavedAlarms.shared.add(voice: voice, duration: $0, say: say, dare: dare) }
+    }
+    let used = voice == nil ? nil : saved ?? reusing
     sentVoiceID = used?.id.uuidString
     defaults.set(sentVoiceID, forKey: "sentVoice")
+    sentSound = sound
+    defaults.set(sound?.rawValue, forKey: "sentSound")
     hasSentOnce = true
     defaults.set(true, forKey: "hasSentOnce")
     await refresh()
@@ -303,6 +314,8 @@ final class AppModel {
     SavedAlarms.shared.deleteAll()  // "delete everything" means these too
     sentVoiceID = nil
     defaults.removeObject(forKey: "sentVoice")
+    sentSound = nil
+    defaults.removeObject(forKey: "sentSound")
     token = nil
     state = nil
     hasSentOnce = false

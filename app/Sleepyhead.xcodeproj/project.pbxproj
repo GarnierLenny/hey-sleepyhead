@@ -163,6 +163,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Sleepyhead.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = L5A7ARM753;
@@ -171,7 +172,6 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Hey Sleepyhead";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				CODE_SIGN_ENTITLEMENTS = Sleepyhead.entitlements;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Film your good-morning reply to the person who woke you.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record the voice that wakes up the person you love, and your reply.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save your morning clip to your photos.";
@@ -197,6 +197,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Sleepyhead.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = L5A7ARM753;
@@ -205,7 +206,6 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Hey Sleepyhead";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				CODE_SIGN_ENTITLEMENTS = Sleepyhead.entitlements;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Film your good-morning reply to the person who woke you.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record the voice that wakes up the person you love, and your reply.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save your morning clip to your photos.";

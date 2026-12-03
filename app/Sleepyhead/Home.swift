@@ -125,7 +125,8 @@ struct HomeView: View {
     } else if let gate = model.gate {
       VStack(alignment: .leading, spacing: 0) {
         HomeSentence {
-          Words("Type")
+          // A dare brings its own verb ("Do the Egyptian dance"); a sentence is typed.
+          if !gate.isDare { Words("Type") }
           Button { model.replying = gate.alarmID } label: { SayChip(say: gate.say) }.buttonStyle(Pressable())
           if let next = gate.next {
             Words("or it rings again in")
@@ -137,11 +138,14 @@ struct HomeView: View {
         Button {
           model.replying = gate.alarmID
         } label: {
-          Label("Type it and end it", systemImage: "keyboard")
+          Label(gate.isDare ? "Do it and end it" : "Type it and end it", systemImage: gate.isDare ? "figure.dance" : "keyboard")
         }
         .buttonStyle(PillStyle())
         .padding(.top, 24)
-        Caption("Emojis count. The camera films you typing; you choose if \(name) sees it.")
+        Caption(
+          gate.isDare
+            ? "The camera films your dare; you choose if \(name) sees it."
+            : "Emojis count. The camera films you typing; you choose if \(name) sees it.")
       }
     } else if let morning = rangMorning {
       VStack(alignment: .leading, spacing: 0) {
@@ -164,29 +168,43 @@ struct HomeView: View {
       }
     } else if let sent = sent(state) {
       let voice = model.sentVoice
+      let sound = model.sentSound
       let minute = Clock.minuteOfDay(sent.fireAt, in: zone)
       VStack(alignment: .leading, spacing: 0) {
+        // What rings, the way they'll hear it: "Sam wakes up to your voice over 🔔 Classic in 7:12:03".
         HomeSentence {
-          Words("Your voice")
-          Menu {
-            if let voice {
-              let url = SavedAlarms.shared.url(of: voice)
-              Button(playing == url ? "Stop" : "Listen", systemImage: playing == url ? "stop.fill" : "play.fill") { play(url) }
-            }
-            Button("Record a new one", systemImage: "mic") { recording = RecordRequest(minute: minute) }
-            if !saved.all.isEmpty { Button("Pick a saved one", systemImage: "tray.full") { path.append(.them) } }
-          } label: {
-            VoiceChip(duration: voice?.duration, playing: voice.map { playing == SavedAlarms.shared.url(of: $0) } ?? false)
-          }
-          Words("wakes")
           Button { path.append(.them) } label: { face }.buttonStyle(Pressable())
-          Words("up in")
+          Words("wakes up to")
+          if voice != nil || sound == nil {
+            Words("your voice")
+            Menu {
+              if let voice {
+                let url = SavedAlarms.shared.url(of: voice)
+                Button(playing == url ? "Stop" : "Listen", systemImage: playing == url ? "stop.fill" : "play.fill") { play(url) }
+              }
+              Button("Record a new one", systemImage: "mic") { recording = RecordRequest(minute: minute) }
+              if !saved.all.isEmpty { Button("Pick a saved one", systemImage: "tray.full") { path.append(.them) } }
+            } label: {
+              VoiceChip(duration: voice?.duration, playing: voice.map { playing == SavedAlarms.shared.url(of: $0) } ?? false)
+            }
+          }
+          if let sound {
+            if voice != nil { Words("over") }
+            Button {
+              if let url = sound.url { play(url) }
+            } label: {
+              Chip { Text("\(sound.emoji) \(sound.name)") }
+            }
+            .buttonStyle(Pressable())
+            .accessibilityLabel("The \(sound.name) sound. Plays it.")
+          }
+          Words("in")
           let countdown = Button { recording = RecordRequest(saved: voice, minute: minute) } label: { CountdownChip(to: sent.fireAt) }
             .buttonStyle(Pressable())
           if let say = sent.say, !say.isEmpty {
             // No 🤫 here: next to their sentence it only ever wraps onto a line of its own.
             countdown
-            Words("and \(name) will have to type")
+            Words(sent.dare == true ? "and has to do" : "and has to type")
             Button { recording = RecordRequest(saved: voice, minute: minute, focusSay: true) } label: { SayChip(say: say) }
               .buttonStyle(Pressable())
           } else {
@@ -221,6 +239,10 @@ struct HomeView: View {
             .buttonStyle(QuietStyle(muted: true))
             .frame(maxWidth: .infinity)
         }
+        // Sending is never a duty: their phone rings anyway (Scheduler.backupPlan).
+        Caption(
+          "Busy tonight? \(name)'s backup rings at \(Clock.time(next.end, in: zone)) with \(model.hasSentOnce ? "your last alarm" : "a normal tone")."
+        )
       }
     } else {
       HomeSentence {
@@ -301,7 +323,7 @@ struct HomeView: View {
       // Your morning has the stage: their alarm waits down here.
       QuietRow(
         icon: "🎙", title: sent(state) == nil ? "\(name)'s alarm · not set" : "\(name)'s alarm · set",
-        detail: sent(state) == nil ? "Record it tonight, or send a saved one." : "Your voice wakes \(name) next."
+        detail: sent(state) == nil ? "Record it tonight, or send a saved one." : "You wake \(name) next."
       ) { path.append(.them) }
     } else if let next = state.me.nextMorning {
       let set = state.incoming.map { $0.fireAt > .now } ?? false

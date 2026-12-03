@@ -74,9 +74,15 @@ struct ReplyView: View {
       if let sent {
         SentView(clip: sent, name: name) { close() }.transition(.step)
       } else if let gate, strokes == nil {
-        TypeItView(name: name, camera: camera, gate: gate, typed: typed, close: close)
-          .environment(\.colorScheme, .light)
-          .transition(.step)
+        Group {
+          if gate.isDare {
+            DareView(name: name, camera: camera, gate: gate, done: { typed([]) }, close: close)
+          } else {
+            TypeItView(name: name, camera: camera, gate: gate, typed: typed, close: close)
+          }
+        }
+        .environment(\.colorScheme, .light)
+        .transition(.step)
       } else if gate != nil, clip == nil {
         upScreen.environment(\.colorScheme, .light).transition(.step)
       } else {
@@ -90,8 +96,10 @@ struct ReplyView: View {
     .sensoryFeedback(.success, trigger: sent) { _, new in new != nil }
     .task {
       await camera.prepare()
-      // With a sentence to type, filming starts by itself. The screen says so in red.
-      if gate != nil, camera.phase == .idle { camera.record(playing: voice, limit: TypeItView.maxSeconds) }
+      // With a sentence to type or a dare, filming starts by itself. The screen says so in red.
+      if let gate, camera.phase == .idle {
+        camera.record(playing: voice, limit: gate.isDare ? DareView.maxSeconds : TypeItView.maxSeconds)
+      }
     }
     .task(id: "\(clip?.path ?? "")|\(strokes != nil)") { await caption() }
     .onAppear { light(true) }
@@ -107,7 +115,7 @@ struct ReplyView: View {
     dismiss()
   }
 
-  /// The sentence is typed: the alarm is over, whatever happens to the clip.
+  /// The sentence is typed (or the dare done, with no keystrokes): the alarm is over, whatever happens to the clip.
   private func typed(_ strokes: [Captions.Stroke]) {
     self.strokes = strokes
     if camera.phase == .recording { camera.stop() }
@@ -118,7 +126,8 @@ struct ReplyView: View {
   private func caption() async {
     guard let clip, let strokes, let gate, captioned == nil, !captionFailed else { return }
     do {
-      captioned = try await ReplyCamera.export(clip, captions: Captions(header: "\(name): type “\(gate.say)”", strokes: strokes))
+      let header = gate.isDare ? "\(name)'s dare: “\(gate.say)”" : "\(name): type “\(gate.say)”"
+      captioned = try await ReplyCamera.export(clip, captions: Captions(header: header, strokes: strokes))
     } catch {
       captionFailed = true
     }
@@ -208,7 +217,7 @@ struct ReplyView: View {
     case .done:
       HStack(spacing: 8) {
         if captioning { ProgressView() }
-        Text(captioning ? "Adding what you typed…" : "Playing on a loop")
+        Text(captioning ? (gate?.isDare == true ? "Adding the dare…" : "Adding what you typed…") : "Playing on a loop")
       }
       .font(.subheadline.weight(.semibold))
       .foregroundStyle(Palette.secondary)

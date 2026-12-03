@@ -77,6 +77,16 @@ nonisolated enum Sentence {
     ].map(clamp)
   }
 
+  /// Ready-made dares: something to do on camera, half asleep, before the alarm stops.
+  static let dares = [
+    "Do the Egyptian dance 💃",
+    "10 squats, right now",
+    "Sing me good morning 🎤",
+    "Show me your bed hair",
+    "Open the curtains and wave ☀️",
+    "Your best runway walk",
+  ].map(Sentence.clamp)
+
   #if DEBUG
     /// Run at launch in debug builds.
     static func check() {
@@ -96,6 +106,7 @@ nonisolated enum Sentence {
       assert(emojiCount(clamp("☀️☀️☀️☀️ hi")) == maxEmoji)
       assert(!isEmoji("1") && !isEmoji("#") && isEmoji("☀️") && isEmoji("☕") && isEmoji("👩‍❤️‍👨"))
       assert(ideas(me: "Alex").allSatisfy { $0.count <= maxLength && emojiCount($0) <= maxEmoji })
+      assert(dares.allSatisfy { $0.count <= maxLength && emojiCount($0) <= maxEmoji })
     }
   #endif
 }
