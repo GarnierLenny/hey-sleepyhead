@@ -12,6 +12,8 @@ struct Person: Codable {
   var window: Window
   /// Monday to Sunday: that day's window, or nil for a day off. Older servers send none.
   var schedule: [Window?]?
+  /// They picked a wake-up time. False only after joining from 1.0.2 on, until they do; older servers send none.
+  var windowSet: Bool?
   var timeZone: TimeZone { TimeZone(identifier: tz) ?? .current }
   /// Every day's window, Monday first.
   var days: [Window?] { schedule?.count == 7 ? schedule! : Array(repeating: window, count: 7) }
@@ -81,6 +83,7 @@ struct ApiError: LocalizedError {
     case "bad_window": "A range lasts 15 minutes to 3 hours, on the same day."
     case "bad_time": "Pick a time at least a minute from now."
     case "no_partner": "Your person hasn't joined yet."
+    case "no_window": "They haven't picked a wake-up time yet."
     case "offline": "No connection. Try again."
     default: "Something went wrong (\(code)). Try again."
     }

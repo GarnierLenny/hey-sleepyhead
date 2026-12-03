@@ -123,6 +123,8 @@ enum Scheduler {
   static func sync(state: PairState, token: String) async {
     // Never prompts: alarms are asked for in their own onboarding step, with the reason.
     guard AlarmManager.shared.authorizationState == .authorized else { return }
+    // No wake-up time picked yet (joined from 1.0.2 on): a 6:00 default would wake someone who gets up at 9.
+    guard state.me.windowSet != false else { return }
     let defaults = UserDefaults.standard
     defaults.set(try? JSONEncoder().encode(state.me.window), forKey: Keys.window)
     defaults.set(try? JSONEncoder().encode(state.me.days), forKey: Keys.schedule)

@@ -23,7 +23,9 @@ final class AppModel {
 
   /// Steps after pairing. Whoever starts the pair: wake time, alarms, the paywall, invite. Whoever joins: wake time,
   /// then straight to recording; their alarm permission comes after their first recording. They never pay.
-  enum SetupStep: String { case wakeTime, alarms, paywall, invite, done }
+  // From 1.0.2 the onboarding asks permissions and the paywall before pairing, and the wake-up time on Home:
+  // after pairing, a starter only has the invite left. wakeTime and alarms remain for setups begun on 1.0.
+  enum SetupStep: String { case wakeTime, alarms, invite, done }
   // An app set up before these steps existed has no stored step: it is done.
   private(set) var setup = SetupStep(rawValue: UserDefaults.standard.string(forKey: "setupStep") ?? "") ?? .done
   private(set) var startedThePair = UserDefaults.standard.object(forKey: "startedThePair") as? Bool ?? true
@@ -40,7 +42,7 @@ final class AppModel {
   }
 
   func finishAlarms() {
-    advance(to: startedThePair && state?.partner == nil ? .paywall : .done)
+    advance(to: startedThePair && state?.partner == nil ? .invite : .done)
   }
 
   // MARK: Permissions, re-read whenever the app comes forward
@@ -125,7 +127,8 @@ final class AppModel {
   // MARK: The pair
 
   func pair(name: String, code: String?) async {
-    var body: [String: Any] = ["name": name, "tz": TimeZone.current.identifier]
+    // No wake-up time yet: it's picked on Home, and nothing can be set for this phone until it is.
+    var body: [String: Any] = ["name": name, "tz": TimeZone.current.identifier, "windowSet": false]
     if let code, !code.isEmpty { body["code"] = code }
     do {
       let joined: Joined = try Api.decode(try await Api.request("POST", "pair", token: nil, json: body))
@@ -134,7 +137,7 @@ final class AppModel {
       startedThePair = code == nil
       defaults.set(startedThePair, forKey: "startedThePair")
       error = nil
-      advance(to: .wakeTime)
+      advance(to: startedThePair ? .invite : .done)
       await refresh()
     } catch {
       self.error = error.localizedDescription

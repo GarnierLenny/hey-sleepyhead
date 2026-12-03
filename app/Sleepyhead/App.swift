@@ -50,14 +50,13 @@ struct RootView: View {
   /// The loading spinner waits a beat, so a quick launch never flashes it.
   @State private var showSpinner = false
 
-  private enum Route { case onboarding, loading, wakeTime, alarms, paywall, invite, waiting, home }
+  private enum Route { case onboarding, loading, wakeTime, alarms, invite, waiting, home }
   private var route: Route {
     guard model.token != nil else { return .onboarding }
     guard let state = model.state else { return .loading }
     switch model.setup {
     case .wakeTime: return .wakeTime
     case .alarms: return .alarms
-    case .paywall: return .paywall
     case .invite: return .invite
     case .done: return state.partner == nil ? .waiting : .home
     }
@@ -70,7 +69,6 @@ struct RootView: View {
       case .onboarding: OnboardingView(model: model).transition(.step)
       case .wakeTime: WakeTimeView(model: model).transition(.step)
       case .alarms: AllowAlarmsView(model: model).transition(.step)
-      case .paywall: PaywallView(model: model).transition(.step)
       case .invite: InviteView(model: model, code: code).transition(.step)
       case .waiting: WaitingView(model: model, code: code).transition(.step)
       case .home: HomeView(model: model).transition(.step)

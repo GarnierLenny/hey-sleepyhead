@@ -2,8 +2,9 @@ import StoreKit
 import SwiftUI
 import os
 
-// The paywall: one subscription covers both people in the pair. Only whoever starts the pair sees it, once, at the
-// end of their setup, before the invite; whoever joins with a code never pays. Layout from the design canvas
+// The paywall: one subscription covers both people in the pair. Only whoever starts the pair sees it, once, right
+// after "Start a pair"; whoever joins with a code never pays. The first week is free (an introductory offer set in
+// App Store Connect), said only when this Apple Account can still get it. Layout from the design canvas
 // (Paywall page, "C · Couple Joy's layout, after the critique").
 
 /// The two plans, and whether this Apple Account already has one.
@@ -17,10 +18,12 @@ final class Store {
   private(set) var loading = false
   private(set) var loadFailed = false
   private(set) var subscribed = false
+  /// Both plans share one group, so one free trial per Apple Account, whichever plan.
+  private(set) var trialEligible = false
   private let log = Logger(subsystem: "com.heysleepyhead.app", category: "store")
   private var updates: Task<Void, Never>?
 
-  /// `-paywallSample` (debug builds): the simulator has no App Store products, so the layout shows with the US prices.
+  /// `-paywallSample` (debug builds): the paywall shows the US sample prices, with the free week, whatever the App Store says.
   static var sampling: Bool {
     #if DEBUG
       ProcessInfo.processInfo.arguments.contains("-paywallSample")
@@ -51,6 +54,7 @@ final class Store {
     } catch {
       log.error("products failed: \(error.localizedDescription, privacy: .public)")
     }
+    trialEligible = await monthlyProduct?.subscription?.isEligibleForIntroOffer ?? false
     loadFailed = offers.count < 2
     loading = false
     await refreshEntitlement()
@@ -90,8 +94,8 @@ final class Store {
 
   /// Monthly first. Prices come from the App Store, in the buyer's currency.
   var offers: [Offer] {
-    if products.isEmpty, Self.sampling { return Offer.samples }
-    return [monthlyProduct, yearlyProduct].compactMap { $0.map(Offer.init) }
+    if Self.sampling { return Offer.samples }
+    return [monthlyProduct, yearlyProduct].compactMap { $0.map { Offer($0, eligible: trialEligible) } }
   }
 
   /// What the yearly plan saves against twelve months, in whole percent; nil when it's not worth saying.
@@ -114,34 +118,55 @@ struct Offer: Identifiable {
   let unit: String
   /// What it comes to for each of the two people, per month, e.g. "$1.50".
   let perPerson: String
+  /// How long it's free first, e.g. "7 days"; nil when there's no trial for this account.
+  let trial: String?
   let product: Product?
 
-  init(id: String, name: String, price: String, unit: String, perPerson: String, product: Product? = nil) {
+  init(id: String, name: String, price: String, unit: String, perPerson: String, trial: String?, product: Product? = nil) {
     self.id = id
     self.name = name
     self.price = price
     self.unit = unit
     self.perPerson = perPerson
+    self.trial = trial
     self.product = product
   }
 
-  init(_ product: Product) {
+  init(_ product: Product, eligible: Bool) {
     let period = product.subscription?.subscriptionPeriod
     let yearly = period?.unit == .year
     let months = Decimal(yearly ? 12 * (period?.value ?? 1) : (period?.value ?? 1))
     self.init(
       id: product.id, name: yearly ? "Yearly" : "Monthly", price: product.displayPrice, unit: yearly ? "year" : "month",
-      perPerson: (product.price / 2 / months).formatted(product.priceFormatStyle), product: product)
+      perPerson: (product.price / 2 / months).formatted(product.priceFormatStyle),
+      trial: eligible ? product.subscription?.introductoryOffer.flatMap(Self.freeSpan) : nil, product: product)
+  }
+
+  /// "7 days" for a free trial of one week; nil for any offer that isn't free.
+  private static func freeSpan(_ offer: Product.SubscriptionOffer) -> String? {
+    guard offer.paymentMode == .freeTrial else { return nil }
+    let n = offer.period.value * offer.periodCount
+    switch offer.period.unit {
+    case .day: return n == 1 ? "1 day" : "\(n) days"
+    case .week: return "\(n * 7) days"
+    case .month: return n == 1 ? "1 month" : "\(n) months"
+    case .year: return n == 1 ? "1 year" : "\(n) years"
+    @unknown default: return nil
+    }
   }
 
   static let samples = [
-    Offer(id: Store.monthly, name: "Monthly", price: "$2.99", unit: "month", perPerson: "$1.50"),
-    Offer(id: Store.yearly, name: "Yearly", price: "$19.99", unit: "year", perPerson: "$0.83"),
+    Offer(id: Store.monthly, name: "Monthly", price: "$2.99", unit: "month", perPerson: "$1.50", trial: "7 days"),
+    Offer(id: Store.yearly, name: "Yearly", price: "$19.99", unit: "year", perPerson: "$0.83", trial: "7 days"),
   ]
 }
 
 struct PaywallView: View {
   let model: AppModel
+  /// Back to "start or join".
+  var back: (() -> Void)? = nil
+  /// Bought, restored or already subscribed: make the pair and go on to the invite.
+  let paid: () async -> Void
   private let store = Store.shared
   @State private var picked = Store.monthly
   @State private var buying = false
@@ -180,19 +205,22 @@ struct PaywallView: View {
       .ignoresSafeArea(edges: .top)
       .safeAreaInset(edge: .bottom, spacing: 0) { checkout }
 
-      CircleIcon(symbol: "chevron.left", label: "Back", fill: .white.opacity(0.92)) { model.advance(to: .alarms) }
-        .shadow(color: Palette.ink.opacity(0.14), radius: 8, y: 2)
-        .padding(.leading, 16)
-        .padding(.top, 4)
+      if let back {
+        CircleIcon(symbol: "chevron.left", label: "Back", fill: .white.opacity(0.92), action: back)
+          .shadow(color: Palette.ink.opacity(0.14), radius: 8, y: 2)
+          .padding(.leading, 16)
+          .padding(.top, 4)
+      }
     }
     .background(Color.white)
     // A bright picture, and prices to read: the paywall stays light in dark mode.
     .environment(\.colorScheme, .light)
     .sensoryFeedback(.selection, trigger: picked)
+    .toolbar(.hidden, for: .navigationBar)
     .task {
       await store.load()
       // Already paid on this Apple Account (a reinstall, a new pair): straight on.
-      if store.subscribed { model.advance(to: .invite) }
+      if store.subscribed { await finish() }
     }
   }
 
@@ -246,7 +274,9 @@ struct PaywallView: View {
           .transition(.opacity)
       }
       if let offer {
-        Text("\(offer.price) today, then every \(offer.unit). Cancel anytime.")
+        Text(
+          offer.trial.map { "Free for \($0), then \(offer.price) a \(offer.unit). Cancel anytime." }
+            ?? "\(offer.price) today, then every \(offer.unit). Cancel anytime.")
           .font(.footnote)
           .foregroundStyle(Palette.secondary)
           .multilineTextAlignment(.center)
@@ -348,13 +378,18 @@ struct PaywallView: View {
   // MARK: Actions
 
   private func buy() {
+    // Already paid, only the pair failed (offline): try the pair again, never a second purchase.
+    if store.subscribed {
+      Task { await finish() }
+      return
+    }
     guard let product = offer?.product else { return }
     buying = true
     problem = nil
     Task {
       do {
         switch try await store.buy(product) {
-        case .bought: model.advance(to: .invite)
+        case .bought: await finish()
         case .pending: problem = "Waiting for approval. You'll get in as soon as it's approved."
         case .cancelled: break
         }
@@ -365,13 +400,21 @@ struct PaywallView: View {
     }
   }
 
+  /// Paid: the pair is made now. If that fails (offline), the purchase stands and Continue tries again.
+  private func finish() async {
+    buying = true
+    await paid()
+    buying = false
+    if let error = model.error { problem = error }
+  }
+
   private func restore() {
     restoring = true
     problem = nil
     Task {
       do {
         try await store.restore()
-        if store.subscribed { model.advance(to: .invite) } else { problem = "No subscription found on this Apple Account." }
+        if store.subscribed { await finish() } else { problem = "No subscription found on this Apple Account." }
       } catch {
         problem = "Couldn't reach the App Store. Try again."
       }

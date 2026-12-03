@@ -23,6 +23,7 @@ struct HomeView: View {
   /// The voice playing now, so its chip can show it.
   @State private var playing: URL?
   @State private var saved = SavedAlarms.shared
+  @State private var settingWake = false
 
   enum Side: Hashable { case you, them, mornings }
 
@@ -67,6 +68,7 @@ struct HomeView: View {
       .tint(Palette.violet)
       .sheet(item: $recording) { request in RecordSheet(model: model, partner: partner, saved: request.saved, startMinute: request.minute, focusSay: request.focusSay) }
       .sheet(isPresented: $showSettings) { SettingsSheet(model: model) }
+      .sheet(isPresented: $settingWake) { NavigationStack { WakeTimeView(model: model) { settingWake = false } } }
       .fullScreenCover(item: $clip, onDismiss: startRecordingIfAsked) { clip in
         ClipView(url: clip.url, partner: partner, repliedAt: clip.created, mine: clip.mine) {
           recordAfterClip = true
@@ -102,7 +104,7 @@ struct HomeView: View {
     [
       alarmsBlocked(state), model.notifications == .notDetermined, model.camera == .notDetermined, model.morning != nil,
       model.hasReplied, state.sent != nil, state.incoming != nil, state.reply != nil, model.replies.isEmpty,
-      model.gate != nil, state.sent?.doneAt != nil,
+      model.gate != nil, state.sent?.doneAt != nil, state.me.windowSet == false, state.partner?.windowSet == false,
     ]
   }
 
@@ -120,7 +122,20 @@ struct HomeView: View {
     let name = partner.name
     let zone = partner.timeZone
     let face = FaceChip(name: name, image: model.replyThumbnail)
-    if alarmsBlocked(state) {
+    if state.me.windowSet == false {
+      // Joined without a wake-up time: nothing can be set for you until there is one.
+      VStack(alignment: .leading, spacing: 0) {
+        Display("When do you need to be up?", size: 34)
+        Lead("\(name) picks a secret minute in the half hour before. Nothing rings until you set it.").padding(.top, 10)
+        Button {
+          settingWake = true
+        } label: {
+          Label("Set my wake-up time", systemImage: "alarm")
+        }
+        .buttonStyle(PillStyle())
+        .padding(.top, 24)
+      }
+    } else if alarmsBlocked(state) {
       AlarmsOffCard(model: model, partner: name)
     } else if let gate = model.gate {
       VStack(alignment: .leading, spacing: 0) {
@@ -204,7 +219,8 @@ struct HomeView: View {
           if let say = sent.say, !say.isEmpty {
             // No 🤫 here: next to their sentence it only ever wraps onto a line of its own.
             countdown
-            Words(sent.dare == true ? "and has to do" : "and has to type")
+            // A dare brings its own verb ("Do the Egyptian dance").
+            Words(sent.dare == true ? "and has a dare" : "and has to type")
             Button { recording = RecordRequest(saved: voice, minute: minute, focusSay: true) } label: { SayChip(say: say) }
               .buttonStyle(Pressable())
           } else {
@@ -215,6 +231,15 @@ struct HomeView: View {
             }
           }
         }
+      }
+    } else if partner.windowSet == false {
+      // They joined but haven't picked a time: their alarm can't be set yet.
+      VStack(alignment: .leading, spacing: 0) {
+        HomeSentence {
+          Button { path.append(.them) } label: { face }.buttonStyle(Pressable())
+          Words("hasn't picked a wake-up time yet")
+        }
+        Caption("You'll get a notification when they do. Then record their alarm.")
       }
     } else if let next = partner.nextMorning {
       VStack(alignment: .leading, spacing: 0) {
@@ -317,7 +342,7 @@ struct HomeView: View {
   @ViewBuilder
   private func quietRow(_ state: PairState, _ partner: Person) -> some View {
     let name = partner.name
-    if alarmsBlocked(state) {
+    if alarmsBlocked(state) || state.me.windowSet == false {
       EmptyView()  // the card above already says nothing will ring
     } else if model.gate != nil || rangMorning != nil {
       // Your morning has the stage: their alarm waits down here.

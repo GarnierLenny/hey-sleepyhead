@@ -16,6 +16,9 @@ export type Member = {
   win_start: number; win_end: number; push_token: string | null; push_env: string | null;
   /** Monday to Sunday, a window or null for a day off. Null as a whole: every day uses win_start/win_end. */
   schedule: (Window | null)[] | null;
+  /** They picked a wake-up time. False only for people who joined from 1.0.2 on and haven't yet: nothing can be
+   *  set for them until they do. */
+  window_set: boolean;
 };
 
 let ready: Promise<unknown> | null = null;
@@ -35,7 +38,8 @@ export function ensureTables() {
     alter table alarms add column if not exists say text;
     alter table alarms add column if not exists done_at timestamptz;
     alter table members add column if not exists schedule jsonb;
-    alter table alarms add column if not exists dare boolean not null default false`)
+    alter table alarms add column if not exists dare boolean not null default false;
+    alter table members add column if not exists window_set boolean not null default true`)
     .catch((e) => { ready = null; throw e; }); // a failed create retries on the next call
   return ready;
 }

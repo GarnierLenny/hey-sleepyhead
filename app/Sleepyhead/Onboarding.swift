@@ -54,93 +54,71 @@ struct Lead: View {
   }
 }
 
-// MARK: Name
+// MARK: Before the pair: welcome, name, permissions, then start or join
 
+/// Four screens, one idea each (design canvas, page "Onboarding, step by step"). Everyone takes the same three
+/// steps; the pair is made at the end: after the paywall for whoever starts it, after the code for whoever joins.
+/// The wake-up time isn't asked here: it's the first card on Home, and nothing rings until it's set.
 struct OnboardingView: View {
   let model: AppModel
+  enum Step: Hashable { case name, permissions, choose, paywall, code }
+  @State private var path: [Step] = []
   @State private var name = ""
-  @State private var joining = false
-  @State private var busy = false
-  @State private var nudge = false
   /// Bars of the hero's voice card already "played": on first sight, the message plays once.
   @State private var played: Int? = UIAccessibility.isReduceMotionEnabled ? nil : 0
-  @FocusState private var nameFocused: Bool
 
   private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
   var body: some View {
-    NavigationStack {
-      Screen {
-        Wordmark().frame(minHeight: 44)
-        // The first screen anyone sees arrives piece by piece. The buttons below never wait for it.
-        hero.padding(.top, 16).enter(0)
-        // One colour: the two lines already contrast in meaning, a grey first line read as disabled.
-        Display("You snooze a buzzer.\nYou don't snooze them.", size: 34)
-          .padding(.top, 24)
-          .enter(1)
-        // One idea. "Never later than this" waits on the wake-up screen, where that worry comes up.
-        Text("Someone you love records your alarm and picks the minute it rings.")
-          .font(.body)
-          .foregroundStyle(Palette.secondary)
-          .fixedSize(horizontal: false, vertical: true)
-          .padding(.top, 12)
-          .enter(2)
-
-        Group {
-          // 32 above: the pitch ends here, the form starts.
-          Text("Your first name").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.secondary).padding(.top, 32)
-          TextField("First name", text: $name)
-            .textContentType(.givenName)
-            .submitLabel(.done)
-            .focused($nameFocused)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 52)
-            .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(nameFocused ? Palette.violet : Palette.border, lineWidth: nameFocused ? 2 : 1))
-            .animation(.press, value: nameFocused)
-            .padding(.top, 8)
-        }
-        .enter(3)
-        if nudge, trimmed.isEmpty {
-          Text("Your first name first, so they know who's asking.")
-            .font(.footnote)
-            .foregroundStyle(Palette.secondary)
-            .padding(.top, 6)
-            .enter()
-        }
-        if let error = model.error { ErrorLine(error) }
-      } footer: {
-        Button(busy ? "One second…" : "Get started") {
-          guard needName() else { return }
-          busy = true
-          Task {
-            await model.pair(name: trimmed, code: nil)
-            busy = false
+    // Read here, in the body: the destinations below are rebuilt whenever it changes. Read inside their closure
+    // only, it stayed at its first value ("Last thing, .").
+    let entered = trimmed
+    NavigationStack(path: $path) {
+      welcome
+        .navigationDestination(for: Step.self) { step in
+          switch step {
+          case .name: NameStep(name: $name) { path.append(.permissions) }
+          case .permissions: PermissionsStep(model: model) { path.append(.choose) }
+          case .choose: ChooseStep(name: entered, start: { path.append(.paywall) }, join: { path.append(.code) })
+          case .paywall: PaywallView(model: model, back: { path.removeLast() }) { await model.pair(name: entered, code: nil) }
+          case .code: JoinCodeView(model: model, name: entered)
           }
         }
-        .buttonStyle(PillStyle())
-        .disabled(busy)
-        Button("I have a code") { if needName() { joining = true } }.buttonStyle(QuietStyle())
-        Text("No account, no email. Unpair and it's all deleted.").font(.footnote).foregroundStyle(Palette.secondary)
-      }
-      .navigationDestination(isPresented: $joining) { JoinCodeView(model: model, name: trimmed) }
     }
   }
 
-  private func needName() -> Bool {
-    if trimmed.isEmpty {
-      nudge = true
-      nameFocused = true
-      return false
+  /// Only the pitch: the picture, the line, one button.
+  private var welcome: some View {
+    Screen {
+      Wordmark().frame(minHeight: 44)
+      // The first screen anyone sees arrives piece by piece. The button below never waits for it.
+      hero.padding(.top, 16).enter(0)
+      Display("You snooze a buzzer.\nYou don't snooze them.", size: 34)
+        .padding(.top, 24)
+        .enter(1)
+      Text("Someone you love records your alarm and picks the minute it rings.")
+        .font(.body)
+        .foregroundStyle(Palette.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, 12)
+        .enter(2)
+    } footer: {
+      Button("Get started") { path.append(.name) }.buttonStyle(PillStyle())
+      // Whoever arrives from an invite looks for where the code goes.
+      Text("Got a code from someone? You'll type it in a minute.")
+        .font(.footnote)
+        .foregroundStyle(Palette.secondary)
+        .multilineTextAlignment(.center)
+        .padding(.top, 6)
     }
-    return true
+    .toolbar(.hidden, for: .navigationBar)
   }
 
   /// The product in one picture: their voice, pinned on your sleepy face.
   private var hero: some View {
     // Two eyes just opening (an AI-made selfie, design/faces/…-06-eyes, cropped), filling the whole card.
     Color.clear
-      .frame(height: 224)
+      .frame(height: 280)
       .background { Image("HeroEyes").resizable().scaledToFill() }
       .overlay(alignment: .topLeading) { VoiceCard(name: "Sam", caption: "0:12", played: played, compact: true).padding(12) }
       .clipShape(RoundedRectangle(cornerRadius: 28))
@@ -152,8 +130,207 @@ struct OnboardingView: View {
           try? await Task.sleep(for: .milliseconds(120))
         }
       }
+      .accessibilityElement()
+      .accessibilityLabel("Their voice, playing over your sleepy face")
+  }
+}
+
+/// Where you are in the three steps, in the navigation bar.
+struct StepBar: View {
+  let step: Int
+  let of: Int
+
+  var body: some View {
+    HStack(spacing: 6) {
+      ForEach(1...of, id: \.self) { index in
+        Capsule().fill(index <= step ? Palette.violet : Palette.border).frame(height: 4)
+      }
+    }
+    .frame(width: 180)
     .accessibilityElement()
-    .accessibilityLabel("Their voice, playing over your sleepy face")
+    .accessibilityLabel("Step \(step) of \(of)")
+  }
+}
+
+// MARK: 1 · Name
+
+struct NameStep: View {
+  @Binding var name: String
+  let next: () -> Void
+  @FocusState private var focused: Bool
+
+  private var ready: Bool { !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+  var body: some View {
+    Screen {
+      Display("What's your first name?", size: 38).padding(.top, 12)
+      Lead("So your person knows it's you. No account, no email.").padding(.top, 12)
+      Text("Your first name").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.secondary).padding(.top, 32)
+      TextField("First name", text: $name)
+        .textContentType(.givenName)
+        .submitLabel(.continue)
+        .focused($focused)
+        .font(.title3.weight(.semibold))
+        .padding(.horizontal, 16)
+        .frame(minHeight: 56)
+        .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(focused ? Palette.violet : Palette.border, lineWidth: focused ? 2 : 1))
+        .animation(.press, value: focused)
+        .padding(.top, 8)
+        .onSubmit { if ready { next() } }
+    } footer: {
+      Button("Continue", action: next).buttonStyle(PillStyle()).disabled(!ready)
+    }
+    .toolbar { ToolbarItem(placement: .principal) { StepBar(step: 1, of: 3) } }
+    .task {
+      // The screen is still sliding in: asking for the keyboard too early gets ignored.
+      try? await Task.sleep(for: .milliseconds(400))
+      focused = true
+    }
+  }
+}
+
+// MARK: 2 · Permissions, each with its reason
+
+struct PermissionsStep: View {
+  let model: AppModel
+  let next: () -> Void
+
+  var body: some View {
+    Screen {
+      Display("Three things, so it works.", size: 38).padding(.top, 12)
+      Lead("Allow them now, and 6 a.m. has no pop-ups.").padding(.top, 12)
+      VStack(spacing: 10) {
+        PermissionRow(
+          symbol: "alarm", title: "Alarms", why: "So their voice rings, even on silent.",
+          on: model.alarms == .authorized, denied: model.alarms == .denied
+        ) { await model.askAlarms() }
+        PermissionRow(
+          symbol: "bell", title: "Notifications", why: "So their alarm reaches you while you sleep.",
+          on: model.notifications == .authorized || model.notifications == .provisional, denied: model.notifications == .denied
+        ) { await model.askNotifications() }
+        PermissionRow(
+          symbol: "video", title: "Camera", why: "So they see your face when you're up. Only they do.",
+          on: model.camera == .authorized, denied: model.camera == .denied || model.camera == .restricted
+        ) { await model.askCamera() }
+      }
+      .padding(.top, 28)
+    } footer: {
+      Button("Continue", action: next).buttonStyle(PillStyle())
+      Text("Skip any of them. You can turn them on later in Settings.")
+        .font(.footnote)
+        .foregroundStyle(Palette.secondary)
+        .multilineTextAlignment(.center)
+        .padding(.top, 6)
+    }
+    .toolbar { ToolbarItem(placement: .principal) { StepBar(step: 2, of: 3) } }
+    .task { await model.checkPermissions() }
+  }
+}
+
+/// One permission: what it's for, and its own button. iOS asks on tap; the row then says On.
+private struct PermissionRow: View {
+  let symbol: String
+  let title: String
+  let why: String
+  let on: Bool
+  /// Refused once: only Settings can turn it on now.
+  let denied: Bool
+  let allow: () async -> Void
+  @State private var asking = false
+
+  var body: some View {
+    HStack(spacing: 14) {
+      Image(systemName: symbol)
+        .font(.system(size: 19, weight: .semibold))
+        .foregroundStyle(Palette.violet)
+        .frame(width: 44, height: 44)
+        .background(Palette.ground, in: Circle())
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
+        Text(why).font(.subheadline).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+      }
+      Spacer(minLength: 8)
+      if on {
+        Label("On", systemImage: "checkmark")
+          .font(.subheadline.weight(.bold))
+          .foregroundStyle(Color(hex: 0x1E7A46))
+          .padding(.horizontal, 12)
+          .frame(minHeight: 36)
+          .background(Palette.ground, in: Capsule())
+          .transition(.scale(scale: 0.9).combined(with: .opacity))
+      } else if denied {
+        Button("Settings") { AppModel.openSettings() }.buttonStyle(SmallPillStyle(prominent: false))
+      } else {
+        Button {
+          asking = true
+          Task {
+            await allow()
+            asking = false
+          }
+        } label: {
+          Text("Allow")
+        }
+        .buttonStyle(SmallPillStyle())
+        .disabled(asking)
+        .accessibilityLabel("Allow \(title.lowercased())")
+      }
+    }
+    .padding(16)
+    .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 22))
+    .animation(.settle, value: on)
+    .sensoryFeedback(.success, trigger: on) { _, now in now }
+  }
+}
+
+// MARK: 3 · Start a pair, or join one
+
+struct ChooseStep: View {
+  let name: String
+  let start: () -> Void
+  let join: () -> Void
+
+  var body: some View {
+    Screen {
+      Display("Last thing, \(name).", size: 38).padding(.top, 12)
+      Lead("Two people, one pair. Is this the start of yours?").padding(.top, 12)
+      choice(symbol: "plus", title: "Start a pair", detail: "You'll get a code to send to your person.", prominent: true, action: start)
+        .padding(.top, 32)
+      choice(symbol: "keyboard", title: "I have a code", detail: "Your person sent you six letters.", prominent: false, action: join)
+        .padding(.top, 12)
+    } footer: {
+      Text("No account, no email. Unpair and it's all deleted.").font(.footnote).foregroundStyle(Palette.secondary)
+    }
+    .toolbar { ToolbarItem(placement: .principal) { StepBar(step: 3, of: 3) } }
+  }
+
+  private func choice(symbol: String, title: String, detail: String, prominent: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      HStack(spacing: 16) {
+        Image(systemName: symbol)
+          .font(.system(size: 21, weight: .bold))
+          .foregroundStyle(prominent ? Palette.onViolet : Palette.peachInk)
+          .frame(width: 52, height: 52)
+          .background(prominent ? Palette.violet : Palette.peach, in: Circle())
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(title).font(.title3.weight(.bold)).foregroundStyle(Palette.ink)
+          Text(detail).font(.subheadline).foregroundStyle(Palette.secondary).multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Spacer(minLength: 8)
+        Image(systemName: "chevron.right")
+          .font(.footnote.weight(.bold))
+          .foregroundStyle(prominent ? Palette.violetText : Palette.secondary)
+          .accessibilityHidden(true)
+      }
+      .padding(20)
+      .background(prominent ? Palette.lavender : Palette.ground, in: RoundedRectangle(cornerRadius: 24))
+      .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(prominent ? Palette.violet : Palette.border, lineWidth: prominent ? 2 : 1.5))
+      .contentShape(RoundedRectangle(cornerRadius: 24))
+    }
+    .buttonStyle(Pressable(scale: 0.98))
   }
 }
 
@@ -161,12 +338,23 @@ struct OnboardingView: View {
 
 struct JoinCodeView: View {
   let model: AppModel
-  let name: String
+  @State private var name: String
+  /// No name was typed on the first screen: this screen asks for it, under the code.
+  private let asksName: Bool
   @State private var code = ""
   @State private var busy = false
   @State private var misses = 0
   @FocusState private var focused: Bool
+  @FocusState private var nameFocused: Bool
   @Environment(\.dismiss) private var dismiss
+
+  init(model: AppModel, name: String) {
+    self.model = model
+    _name = State(initialValue: name)
+    asksName = name.isEmpty
+  }
+
+  private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
   var body: some View {
     Screen {
@@ -187,6 +375,8 @@ struct JoinCodeView: View {
             let clean = String(new.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(6))
             if clean != new { code = clean }
             model.error = nil
+            // The six letters are in: on to the name, when it's still missing.
+            if clean.count == 6, asksName, trimmed.isEmpty { nameFocused = true }
           }
         HStack(spacing: 8) {
           ForEach(0..<6, id: \.self) { index in
@@ -218,22 +408,41 @@ struct JoinCodeView: View {
       .onChange(of: model.error) { _, error in if error != nil { misses += 1 } }
       .sensoryFeedback(.error, trigger: misses)
 
+      if asksName {
+        Text("Your first name").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.secondary).padding(.top, 28)
+        TextField("First name", text: $name)
+          .textContentType(.givenName)
+          .submitLabel(.join)
+          .focused($nameFocused)
+          .padding(.horizontal, 16)
+          .frame(minHeight: 52)
+          .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 16))
+          .overlay(RoundedRectangle(cornerRadius: 16).stroke(nameFocused ? Palette.violet : Palette.border, lineWidth: nameFocused ? 2 : 1))
+          .animation(.press, value: nameFocused)
+          .padding(.top, 8)
+          .onSubmit(join)
+        Text("So they see who joined.").font(.footnote).foregroundStyle(Palette.secondary).padding(.top, 6)
+      }
+
       if let error = model.error { ErrorLine(error) }
     } footer: {
-      Button(busy ? "Joining…" : "Join") {
-        busy = true
-        Task {
-          await model.pair(name: name, code: code)
-          busy = false
-        }
-      }
+      Button(busy ? "Joining…" : "Join", action: join)
       .buttonStyle(PillStyle())
-      .disabled(code.count != 6 || busy)
+      .disabled(code.count != 6 || trimmed.isEmpty || busy)
       Button("I don't have a code") { dismiss() }.buttonStyle(QuietStyle())
     }
     .onAppear {
       model.error = nil
       focused = true
+    }
+  }
+
+  private func join() {
+    guard code.count == 6, !trimmed.isEmpty, !busy else { return }
+    busy = true
+    Task {
+      await model.pair(name: trimmed, code: code)
+      busy = false
     }
   }
 }
@@ -242,6 +451,8 @@ struct JoinCodeView: View {
 
 struct WakeTimeView: View {
   let model: AppModel
+  /// Set from Home: saving closes the sheet instead of moving on to the next setup step.
+  var done: (() -> Void)? = nil
   @State private var latest = Clock.date(forMinute: 390)
   @State private var busy = false
 
@@ -279,12 +490,14 @@ struct WakeTimeView: View {
       .padding(.top, 8)
       if let error = model.error { ErrorLine(error) }
     } footer: {
-      Button(busy ? "Saving…" : "Next") {
+      Button(busy ? "Saving…" : done == nil ? "Next" : "Save") {
         busy = true
         Task {
           await model.setWindow(window)
           busy = false
-          if model.error == nil { model.finishWakeTime() }
+          if model.error == nil {
+            if let done { done() } else { model.finishWakeTime() }
+          }
         }
       }
       .buttonStyle(PillStyle())
@@ -373,8 +586,8 @@ struct AllowAlarmsView: View {
 // MARK: Invite
 
 enum Invite {
-  /// Added to the message once the app is live on the App Store.
-  static let appStoreLink: String? = nil
+  /// The App Store page, so the message installs the app in one tap.
+  static let appStoreLink: String? = "https://apps.apple.com/app/id6840623428"
 
   static func message(code: String) -> String {
     let base = "Wake me up tomorrow? Get Hey Sleepyhead and use my code \(code)"
@@ -406,7 +619,6 @@ struct InviteView: View {
 
   var body: some View {
     Screen {
-      CircleIcon(symbol: "chevron.left", label: "Back to alarms") { model.advance(to: .alarms) }
       Display("Who's waking you up?", size: 40).padding(.top, 20)
       Lead("Send them this. One person, the one whose voice gets you out of bed.").padding(.top, 12)
 

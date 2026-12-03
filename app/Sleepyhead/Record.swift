@@ -434,7 +434,7 @@ struct NightEnd: View {
         .multilineTextAlignment(.center)
         .padding(.top, 8)
       if !say.isEmpty {
-        Text(dare ? "Their dare: “\(say)”" : "To stop it: “\(say)”")
+        Text(dare ? "To stop it, on camera: “\(say)”" : "To stop it: “\(say)”")
           .font(.footnote.weight(.semibold))
           .foregroundStyle(Palette.peachInk)
           .padding(.horizontal, 16)

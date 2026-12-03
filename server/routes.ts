@@ -6,7 +6,9 @@ import { privacy, support } from "./pages.ts";
 import { cleanSay } from "./say.ts";
 
 // The whole API. Every route but POST /pair needs `Authorization: Bearer <token>`.
-//   POST /pair {name, tz, code?}    no code: a new pair and its 6-letter code; a code: join it (two people at most).
+//   POST /pair {name, tz, code?, windowSet?}
+//                                   no code: a new pair and its 6-letter code; a code: join it (two people at most).
+//                                   windowSet: false (1.0.1 build 3 on) when no wake-up time was picked yet.
 //                                   DEMO42 is for Apple's reviewers: "Sam" has already set your alarm 2 minutes out.
 //   GET /me                         everything the app shows, including the next alarm set for me (the phone needs
 //                                   its time to schedule it; the app keeps it a surprise).
@@ -77,6 +79,7 @@ const authed = (name: string, fn: (req: Request, me: Member) => Promise<Response
 async function pair(req: Request) {
   const b = await req.json().catch(() => ({}));
   const name = cleanName(b.name), tz = b.tz;
+  const windowSet = b.windowSet !== false; // older apps pick it right after pairing
   const code = typeof b.code === "string" ? b.code.trim().toUpperCase() : null;
   if (!name || !validTz(tz) || (code !== null && !/^[A-Z0-9]{6}$/.test(code))) return json({ code: "bad_request" }, 400);
   try {
@@ -98,7 +101,7 @@ async function pair(req: Request) {
         where p.code = ${code} group by p.id`;
       if (!p) return json({ code: "no_such_code" }, 404);
       if (p.n >= 2) return json({ code: "pair_full" }, 409);
-      await sql`insert into members (id, pair_id, token, name, tz) values (${me.id}, ${p.id}, ${me.token}, ${name}, ${tz})`;
+      await sql`insert into members (id, pair_id, token, name, tz, window_set) values (${me.id}, ${p.id}, ${me.token}, ${name}, ${tz}, ${windowSet})`;
       const [starter] = await sql`select push_token, push_env from members where pair_id = ${p.id} and id <> ${me.id}`;
       await push(starter?.push_token ?? null, starter?.push_env ?? null, `${name} joined. Your mornings are theirs now.`, { kind: "joined" });
       return json({ memberId: me.id, token: me.token, code });
@@ -109,7 +112,7 @@ async function pair(req: Request) {
       const pairId = randomUUID();
       const [made] = await sql`insert into pairs (id, code) values (${pairId}, ${fresh}) on conflict (code) do nothing returning id`;
       if (!made) continue;
-      await sql`insert into members (id, pair_id, token, name, tz) values (${me.id}, ${pairId}, ${me.token}, ${name}, ${tz})`;
+      await sql`insert into members (id, pair_id, token, name, tz, window_set) values (${me.id}, ${pairId}, ${me.token}, ${name}, ${tz}, ${windowSet})`;
       return json({ memberId: me.id, token: me.token, code: fresh });
     }
     return json({ code: "failed" }, 502);
@@ -120,7 +123,7 @@ async function pair(req: Request) {
 }
 
 const window = (m: Member) => ({ start: m.win_start, end: m.win_end });
-const person = (m: Member) => ({ name: m.name, tz: m.tz, window: window(m), schedule: scheduleOf(m) });
+const person = (m: Member) => ({ name: m.name, tz: m.tz, window: window(m), schedule: scheduleOf(m), windowSet: m.window_set });
 
 const getMe = authed("me", async (_req, me) => {
   const partner = await partnerOf(me);
@@ -162,9 +165,17 @@ const putMe = authed("update", async (req, me) => {
   const tz = validTz(b.tz) ? b.tz : me.tz;
   const pushToken = typeof b.pushToken === "string" && /^[0-9a-f]{64,200}$/i.test(b.pushToken) ? b.pushToken : me.push_token;
   const pushEnv = b.pushEnv === "sandbox" || b.pushEnv === "production" ? b.pushEnv : me.push_env;
+  // Any window sent counts as picked.
+  const picked = b.schedule !== undefined || b.winStart !== undefined || b.winEnd !== undefined;
   await sql`update members set name = ${name}, tz = ${tz}, win_start = ${start}, win_end = ${end},
-    schedule = ${schedule === null ? null : sql.json(schedule)}, push_token = ${pushToken}, push_env = ${pushEnv}
+    schedule = ${schedule === null ? null : sql.json(schedule)}, push_token = ${pushToken}, push_env = ${pushEnv},
+    window_set = ${me.window_set || picked}
     where id = ${me.id}`;
+  if (picked && !me.window_set) {
+    // Their person was waiting for this to set the first alarm.
+    const partner = await partnerOf(me);
+    if (partner) await push(partner.push_token, partner.push_env, `${name} picked a wake-up time. Record their alarm 🤫`, { kind: "window" });
+  }
   return json({ ok: true });
 });
 
@@ -182,6 +193,7 @@ const sendAlarm = authed("alarm", async (req, me) => {
   if (lead < 60_000 || lead > 8 * 24 * 3600_000) return json({ code: "bad_time" }, 400);
   const partner = await partnerOf(me);
   if (!partner) return json({ code: "no_partner" }, 409);
+  if (!partner.window_set) return json({ code: "no_window" }, 409);
   const at = minuteIn(partner.tz, fireAt);
   const day = scheduleOf(partner)[weekdayIn(partner.tz, fireAt)];
   if (!day) return json({ code: "day_off" }, 400);
