@@ -2,10 +2,9 @@ import StoreKit
 import SwiftUI
 import os
 
-// The paywall: one subscription covers both people in the pair. Only whoever starts the pair sees it, once, right
-// after "Start a pair"; whoever joins with a code never pays. The first week is free (an introductory offer set in
-// App Store Connect), said only when this Apple Account can still get it. Layout from the design canvas
-// (Paywall page, "C · Couple Joy's layout, after the critique").
+// Plus: one subscription covers both people in the pair (the server keeps a Plus flag on the pair). The app is free;
+// the paywall opens from a yellow lock, never in first run. The first week is free (an introductory offer set in App
+// Store Connect), said only when this Apple Account can still get it. Layout: the design canvas's Couple Joy board.
 
 /// The two plans, and whether this Apple Account already has one.
 @Observable
@@ -163,158 +162,141 @@ struct Offer: Identifiable {
 
 struct PaywallView: View {
   let model: AppModel
-  /// Back to "start or join".
-  var back: (() -> Void)? = nil
-  /// Bought, restored or already subscribed: make the pair and go on to the invite.
+  let close: () -> Void
+  /// Bought, restored or already subscribed.
   let paid: () async -> Void
   private let store = Store.shared
-  @State private var picked = Store.monthly
+  @State private var picked = Store.yearly
   @State private var buying = false
   @State private var restoring = false
   @State private var problem: String?
 
   private static let perks = [
-    "Their voice wakes you, at a secret minute",
-    "Dares: they pick what you do on camera",
-    "No snooze: type their sentence to stop it",
-    "All your mornings, saved",
+    "Every emoji to react, 🐸 included",
+    "A dare every night, not one a week",
+    "Every saved alarm, one tap to resend",
+    "Every morning kept, forever",
   ]
   private var offer: Offer? { store.offers.first { $0.id == picked } }
+  private var partner: String { model.state?.partner?.name ?? "Your person" }
 
   var body: some View {
-    ZStack(alignment: .topLeading) {
-      ScrollView {
-        VStack(spacing: 0) {
-          banner
-          Text("Wake each other up")
-            .font(.system(.title, design: .rounded, weight: .semibold))
-            .foregroundStyle(Palette.ink)
-            .multilineTextAlignment(.center)
-            .padding(.top, 16)
-            .accessibilityAddTraits(.isHeader)
-          Text("Your partner doesn't pay anything")
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Palette.violetText)
-            .multilineTextAlignment(.center)
-            .padding(.top, 4)
-          perks.padding(.top, 20)
-        }
-        .padding(.bottom, 24)
+    ScrollView {
+      VStack(alignment: .leading, spacing: 0) {
+        banner
+        Text("Plus, for both of you")
+          .font(.display)
+          .foregroundStyle(Palette.ink)
+          .padding(.top, Space.s6)
+          .accessibilityAddTraits(.isHeader)
+        Text("One subscription. \(partner) gets it too, free.").font(.bodyText).foregroundStyle(Palette.inkMuted).padding(.top, Space.s2)
+        perks.padding(.top, Space.s5)
+        plans.padding(.top, Space.s6)
       }
-      .scrollBounceBehavior(.basedOnSize)
-      .ignoresSafeArea(edges: .top)
-      .safeAreaInset(edge: .bottom, spacing: 0) { checkout }
-
-      if let back {
-        CircleIcon(symbol: "chevron.left", label: "Back", fill: .white.opacity(0.92), action: back)
-          .shadow(color: Palette.ink.opacity(0.14), radius: 8, y: 2)
-          .padding(.leading, 16)
-          .padding(.top, 4)
-      }
+      .padding(.horizontal, Space.gutter)
+      .padding(.top, Space.s2)
+      .padding(.bottom, Space.s4)
     }
-    .background(Color.white)
-    // A bright picture, and prices to read: the paywall stays light in dark mode.
-    .environment(\.colorScheme, .light)
-    .sensoryFeedback(.selection, trigger: picked)
-    .toolbar(.hidden, for: .navigationBar)
+    .scrollBounceBehavior(.basedOnSize)
+    .safeAreaInset(edge: .bottom, spacing: 0) { checkout }
+    .background(Palette.surface)
+    .sensoryFeedback(.tick, trigger: picked)
     .task {
       await store.load()
-      // Already paid on this Apple Account (a reinstall, a new pair): straight on.
+      // Already paid on this Apple Account (a reinstall, the other phone): straight on.
       if store.subscribed { await finish() }
     }
   }
 
-  /// The dare, half asleep, with her laughing in the corner. The wall goes on up behind the status bar.
+  /// The dare, half asleep, with her laughing on her phone. Close sits on the picture.
   private var banner: some View {
-    VStack(spacing: 0) {
-      Color(hex: 0xB8BAE7).frame(height: 56)
-      Image("PaywallBanner")
-        .resizable()
-        .scaledToFill()
-        .frame(height: 204)
-        .frame(maxWidth: .infinity)
-        .clipped()
-        .overlay(alignment: .bottom) {
-          LinearGradient(colors: [.white.opacity(0), .white], startPoint: .top, endPoint: .bottom).frame(height: 32)
+    // The picture fills a fixed frame: its own width never widens the page.
+    Color.clear
+      .frame(maxWidth: .infinity)
+      .frame(height: 192)
+      .background { Image("PaywallBanner").resizable().scaledToFill() }
+      .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+      .accessibilityElement()
+      .accessibilityLabel("Half asleep, he does the dance she dared him to. She laughs, watching from her phone.")
+      .overlay(alignment: .topLeading) {
+        Button(action: close) {
+          Image(systemName: "xmark")
+            .font(.system(size: 18, weight: .bold))
+            .foregroundStyle(Palette.inkMuted)
+            .frame(width: 44, height: 44)
+            .background(Palette.surface, in: Circle())
         }
-        .accessibilityLabel(
-          "Half asleep, he does the Egyptian dance his girlfriend dared him to, filmed by his phone. She laughs, watching from hers.")
-    }
+        .buttonStyle(Pressable())
+        .padding(Space.s3)
+        .accessibilityLabel("Close")
+      }
   }
 
   private var perks: some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: Space.s2) {
       ForEach(Self.perks, id: \.self) { perk in
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s3) {
           Image(systemName: "checkmark")
-            .font(.system(size: 11, weight: .heavy))
-            .foregroundStyle(Palette.violet)
-            .frame(width: 20, height: 20)
-            .background(Color(hex: 0xEEE7FD), in: Circle())
+            .font(.system(size: 12, weight: .heavy))
+            .foregroundStyle(Palette.violetText)
+            .frame(width: 24, height: 24)
+            .background(Palette.violetSoft, in: Circle())
             .accessibilityHidden(true)
-          Text(perk).font(.subheadline).foregroundStyle(Palette.ink)
+          Text(perk).font(.bodyText).foregroundStyle(Palette.ink)
         }
       }
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(.horizontal, 24)
   }
 
-  // MARK: The part that stays put: plans, price, button, links
+  // MARK: The part that stays put: button, price, links
 
   private var checkout: some View {
-    VStack(spacing: 0) {
-      plans
+    VStack(spacing: Space.s2) {
       if let problem {
-        Text(problem)
-          .font(.footnote.weight(.semibold))
-          .foregroundStyle(Palette.liveText)
-          .multilineTextAlignment(.center)
-          .padding(.top, 12)
-          .transition(.opacity)
-      }
-      if let offer {
-        Text(
-          offer.trial.map { "Free for \($0), then \(offer.price) a \(offer.unit). Cancel anytime." }
-            ?? "\(offer.price) today, then every \(offer.unit). Cancel anytime.")
-          .font(.footnote)
-          .foregroundStyle(Palette.secondary)
-          .multilineTextAlignment(.center)
-          .contentTransition(.opacity)
-          .padding(.top, 16)
+        Text(problem).font(.detail).foregroundStyle(Palette.alarmText).multilineTextAlignment(.center).transition(.step)
       }
       Button(action: buy) {
         ZStack {
-          Text("Continue").font(.title3.weight(.semibold)).opacity(buying ? 0 : 1)
-          if buying { ProgressView().tint(Palette.onViolet) }
+          Text(offer?.trial == nil ? "Continue" : "Try it free").opacity(buying ? 0 : 1)
+          if buying { ProgressView().tint(Palette.onYolk) }
         }
       }
-      .buttonStyle(PillStyle())
+      .buttonStyle(LipButtonStyle(kind: .yolk))
       .disabled((offer?.product == nil && !Store.sampling) || buying || restoring)
-      .padding(.top, 8)
-      links.padding(.top, 4)
+      if let offer {
+        Text(
+          offer.trial.map { "\($0) free, then \(offer.price)/\(offer.unit). Cancel anytime." }
+            ?? "\(offer.price) today, then every \(offer.unit). Cancel anytime.")
+          .font(.detail)
+          .foregroundStyle(Palette.inkMuted)
+          .multilineTextAlignment(.center)
+          .contentTransition(.opacity)
+      }
+      links
     }
-    .padding(.horizontal, 20)
-    .padding(.top, 12)
-    .background(Color.white)
+    .padding(.horizontal, Space.gutter)
+    .padding(.top, Space.s3)
+    .background(Palette.surface)
     .animation(.settle, value: problem)
-    .animation(.settle, value: picked)
+    .animation(.quick, value: picked)
+    .sensoryFeedback(.buzz, trigger: problem) { _, new in new != nil }
   }
 
   @ViewBuilder private var plans: some View {
-    let offers = store.offers
+    // Yearly first: it's the one picked.
+    let offers = store.offers.sorted { a, _ in a.unit == "year" }
     if offers.isEmpty {
-      VStack(spacing: 10) {
+      VStack(spacing: Space.s3) {
         if store.loadFailed {
-          Text("Can't reach the App Store right now.").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-          Button("Try again") { Task { await store.load() } }.buttonStyle(SmallPillStyle(prominent: false))
+          Text("Can't reach the App Store right now.").font(.bodyStrong).foregroundStyle(Palette.ink)
+          Button("Try again") { Task { await store.load() } }.buttonStyle(LipButtonStyle(kind: .secondary, small: true, block: false))
         } else {
           ProgressView()
         }
       }
-      .frame(maxWidth: .infinity, minHeight: 172)
+      .frame(maxWidth: .infinity, minHeight: 112)
     } else {
-      VStack(spacing: 12) {
+      HStack(spacing: Space.s3) {
         ForEach(offers) { card($0) }
       }
     }
@@ -326,52 +308,42 @@ struct PaywallView: View {
       picked = offer.id
       problem = nil
     } label: {
-      HStack(spacing: 12) {
-        Image(systemName: on ? "checkmark.circle.fill" : "circle")
-          .font(.system(size: 24))
-          .foregroundStyle(on ? Palette.violet : Palette.secondary.opacity(0.75))
-          .contentTransition(.symbolEffect(.replace))
-          .accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: 2) {
-          HStack(spacing: 8) {
-            Text(offer.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-            if offer.unit == "year", let saving = store.saving {
-              Text("Save \(saving)%")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Palette.peachInk)
-                .padding(.horizontal, 8)
-                .frame(minHeight: 20)
-                .background(Palette.peach, in: Capsule())
-            }
-          }
-          Text("\(offer.perPerson) each a month").font(.footnote).foregroundStyle(Palette.secondary)
-        }
-        Spacer(minLength: 8)
-        VStack(alignment: .trailing, spacing: 0) {
-          Text(offer.price).font(.title3.weight(.semibold)).foregroundStyle(Palette.ink)
-          Text("/ \(offer.unit)").font(.footnote).foregroundStyle(Palette.secondary)
-        }
+      VStack(alignment: .leading, spacing: 2) {
+        Text(offer.name).font(.bodyStrong).fontWeight(.heavy)
+        Text("\(Text(offer.price).font(.titleText).monospacedDigit())\(Text(" / \(offer.unit)").font(.detail).foregroundStyle(Palette.inkMuted))")
+        Text("\(offer.perPerson)/month each").font(.detail).foregroundStyle(Palette.inkMuted)
       }
-      .padding(.horizontal, 16)
-      .padding(.vertical, 12)
-      .frame(minHeight: 80)
-      .background(on ? Palette.lavender : Color.white, in: RoundedRectangle(cornerRadius: 20))
-      .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(on ? Palette.violet : Palette.border, lineWidth: on ? 2 : 1.5))
-      .contentShape(RoundedRectangle(cornerRadius: 20))
+      .padding(.horizontal, Space.s4)
+      .padding(.top, Space.s5)
+      .padding(.bottom, Space.s4)
     }
-    .buttonStyle(Pressable(scale: 0.98))
+    .buttonStyle(LipCardStyle(picked: on))
+    .overlay(alignment: .topLeading) {
+      if offer.unit == "year", let saving = store.saving {
+        Text("Save \(saving)%")
+          .font(.label)
+          .textCase(.uppercase)
+          .foregroundStyle(Palette.onYolk)
+          .padding(.horizontal, Space.s2)
+          .frame(height: 28)
+          .background(Palette.yolk, in: Capsule())
+          .offset(x: Space.s4, y: -14)
+      }
+    }
     .accessibilityElement(children: .combine)
     .accessibilityAddTraits(on ? .isSelected : [])
   }
 
   private var links: some View {
-    HStack(spacing: 24) {
-      Link("Terms of Use", destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
-      Link("Privacy Policy", destination: Api.base.appending(path: "privacy"))
+    HStack(spacing: Space.s2) {
       Button(restoring ? "Restoring…" : "Restore", action: restore).disabled(buying || restoring)
+      Text("·")
+      Link("Privacy", destination: Api.base.appending(path: "privacy"))
+      Text("·")
+      Link("Terms", destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
     }
-    .font(.footnote)
-    .foregroundStyle(Palette.secondary)
+    .font(.system(size: 15, weight: .heavy, design: .rounded))
+    .foregroundStyle(Palette.inkMuted)
     .frame(minHeight: 44)
   }
 

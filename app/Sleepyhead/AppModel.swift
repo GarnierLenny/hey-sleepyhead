@@ -150,7 +150,8 @@ final class AppModel {
       let state: PairState = try Api.decode(try await Api.request("GET", "me", token: token))
       self.state = state
       error = nil
-      if state.partner != nil { await Scheduler.sync(state: state, token: token) }
+      // Playing the other side of a test pair: this phone's alarms are yours, so they're left alone.
+      if state.partner != nil, !playingThem { await Scheduler.sync(state: state, token: token) }
       await loadReplies(token: token, latest: state.reply)
     } catch let e as ApiError where e.code == "unauthorized" {
       forget()  // the pair was deleted from the other phone
@@ -264,6 +265,29 @@ final class AppModel {
     replyThumbnail = await thumbnail(for: reply)
   }
 
+  /// Plus on this phone, or anyone in the pair has it.
+  var plus: Bool { Store.shared.subscribed || state?.plus == true }
+
+  /// Bought or restored here: the pair gets Plus, so the other phone has it too.
+  func plusBought() async {
+    guard let token else { return }
+    _ = try? await Api.request("PUT", "me", token: token, json: ["plus": true])
+    await refresh()
+  }
+
+  /// My reaction to their morning, or "" to take it back. Shown at once; put back if it didn't send.
+  func react(_ reply: ReplyRef, _ emoji: String) async {
+    guard let token, let i = replies.firstIndex(where: { $0.id == reply.id }) else { return }
+    let before = replies[i].reaction
+    replies[i].reaction = emoji.isEmpty ? nil : emoji
+    do {
+      _ = try await Api.request("POST", "reaction", token: token, query: ["replyId": reply.id, "emoji": emoji])
+    } catch {
+      if let j = replies.firstIndex(where: { $0.id == reply.id }) { replies[j].reaction = before }
+      self.error = error.localizedDescription
+    }
+  }
+
   /// The wall of mornings. An older server has no list: then it's just the latest reply.
   private func loadReplies(token: String, latest: ReplyRef?) async {
     if let data = try? await Api.request("GET", "replies", token: token), let list: ReplyList = try? Api.decode(data) {
@@ -299,6 +323,80 @@ final class AppModel {
     defaults.set(reply.id, forKey: "seenReply")
     return Date.now.timeIntervalSince(reply.created) < 12 * 3600 ? reply : nil
   }
+
+  // MARK: Both sides (debug builds only)
+
+  /// Debug builds: a test pair on this one phone, you and a partner you switch to, to set your own alarm. Your real
+  /// pair's token waits aside until "Back to my real pair". Release builds: always false.
+  var testPair: Bool {
+    #if DEBUG
+      defaults.string(forKey: Side.me) != nil
+    #else
+      false
+    #endif
+  }
+
+  /// Signed in as the test partner, not as you.
+  var playingThem: Bool {
+    #if DEBUG
+      token != nil && token == defaults.string(forKey: Side.them)
+    #else
+      false
+    #endif
+  }
+
+  #if DEBUG
+    private enum Side {
+      static let real = "debugRealToken", me = "debugMe", them = "debugThem"
+    }
+
+    /// Your real pair (if this phone has one) waits aside; "End" brings it back.
+    var realPairAside: Bool { defaults.string(forKey: Side.real) != nil }
+
+    /// From Settings (you're paired) or from the first-run choice (`me` is the name just typed).
+    func startTestPair(me name: String? = nil, partner: String) async {
+      let tz = TimeZone.current.identifier
+      do {
+        // You start it with no wake-up time, like a new user: Home asks for one first.
+        let me: Joined = try Api.decode(
+          try await Api.request("POST", "pair", token: nil, json: ["name": name ?? state?.me.name ?? "Me", "tz": tz, "windowSet": false]))
+        let them: Joined = try Api.decode(
+          try await Api.request("POST", "pair", token: nil, json: ["name": partner, "tz": tz, "code": me.code]))
+        if let token { defaults.set(token, forKey: Side.real) }
+        defaults.set(me.token, forKey: Side.me)
+        defaults.set(them.token, forKey: Side.them)
+        use(me.token)
+        await refresh()
+      } catch {
+        self.error = error.localizedDescription
+      }
+    }
+
+    func switchSide() async {
+      guard let me = defaults.string(forKey: Side.me), let them = defaults.string(forKey: Side.them) else { return }
+      use(playingThem ? me : them)
+      await refresh()
+    }
+
+    /// Deletes the test pair and signs your real pair back in; its alarm is set again on the refresh.
+    func endTestPair() async {
+      if let me = defaults.string(forKey: Side.me) { _ = try? await Api.request("DELETE", "me", token: me) }
+      let real = defaults.string(forKey: Side.real)
+      for key in [Side.real, Side.me, Side.them, Keys.gate, Keys.scheduledKey] { defaults.removeObject(forKey: key) }
+      guard let real else { return forget() }
+      use(real)
+      await refresh()
+    }
+
+    private func use(_ new: String) {
+      token = new
+      defaults.set(new, forKey: "token")
+      replies = []
+      thumbnails = [:]
+      replyThumbnail = nil
+      thumbnailFor = nil
+    }
+  #endif
 
   func unpair() async {
     if let token { _ = try? await Api.request("DELETE", "me", token: token) }

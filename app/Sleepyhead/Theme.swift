@@ -22,54 +22,128 @@ extension Color {
   }
 }
 
+/// The design system's tokens (tokens.json), light and dark. 60/30/10: surfaces carry the screen, ink the words, violet
+/// what you press. Each bright hue has one job: sunrise for morning moments (the dare, the sentence, your clip), yolk for
+/// Plus and celebration, mint for success, alarm for live and destroying, night for the one dark card.
 enum Palette {
-  static let ground = Color(light: 0xFFFFFF, dark: 0x0E0B17)
+  static let surface = Color(light: 0xFFFFFF, dark: 0x0E0B17)
+  static let surfaceSunken = Color(light: 0xF5F0FD, dark: 0x1D1830)
+  static let line = Color(light: 0xE7DFFB, dark: 0x2E2747)
+  static let lineControl = Color(light: 0x8A80AD, dark: 0x6F6794)
   static let ink = Color(light: 0x17132A, dark: 0xEDE9F7)
-  static let secondary = Color(light: 0x625C7A, dark: 0xA9A2C2)
-  static let lavender = Color(light: 0xF5F0FD, dark: 0x1D1830)
-  static let border = Color(light: 0xE7DFFB, dark: 0x2E2747)
+  static let inkMuted = Color(light: 0x625C7A, dark: 0xA9A2C2)
+  static let inkFaint = Color(light: 0xA39DB8, dark: 0x6A6385)
+
   static let violet = Color(light: 0x6A31E1, dark: 0x8B6BFF)
+  static let violetLip = Color(light: 0x4E1DB8, dark: 0x6646E0)
+  static let violetSoft = Color(light: 0xEFE7FF, dark: 0x251D44)
   static let violetText = Color(light: 0x5B24CF, dark: 0xB9A6FF)
-  /// Text and icons on a violet fill: white in light, near-black on the lighter dark-mode violet.
   static let onViolet = Color(light: 0xFFFFFF, dark: 0x0E0B17)
-  static let live = Color(light: 0xFF3B30, dark: 0xFF453A)
-  static let liveText = Color(light: 0xC4271D, dark: 0xFF7A72)
+
+  static let sunrise = Color(light: 0xFF9A3D, dark: 0xFFA24F)
+  static let sunriseLip = Color(light: 0xDB7417, dark: 0xD97C26)
+  static let sunriseSoft = Color(light: 0xFFF1E4, dark: 0x2A1D16)
+  static let sunriseText = Color(light: 0x8A4B22, dark: 0xFFC9A3)
+  static let onSunrise = Color(hex: 0x2B1605)
+
+  static let yolk = Color(light: 0xFFC93C, dark: 0xFFD25C)
+  static let yolkLip = Color(light: 0xDBA30D, dark: 0xD9A82A)
+  static let onYolk = Color(hex: 0x2B2002)
+
+  static let blush = Color(light: 0xFF6FA8, dark: 0xFF85B6)
+  static let sky = Color(light: 0x2FA8F5, dark: 0x57BAFF)
+
+  static let mint = Color(light: 0x1FC46F, dark: 0x3DD68A)
+  static let mintLip = Color(light: 0x129A54, dark: 0x22A867)
+  static let mintSoft = Color(light: 0xE3F8EC, dark: 0x10291C)
+  static let mintText = Color(light: 0x0E7A43, dark: 0x6FE3A6)
+  static let onMint = Color(hex: 0x032514)
+
+  static let alarm = Color(light: 0xDC2238, dark: 0xFF5C6C)
+  static let alarmLip = Color(light: 0xB0152A, dark: 0xCC3A4A)
+  static let alarmText = Color(light: 0xC4271D, dark: 0xFF7A72)
+  static let onAlarm = Color(light: 0xFFFFFF, dark: 0x2A0509)
+
+  static let night = Color(light: 0x17132A, dark: 0x2A2346)
+  static let onNight = Color(light: 0xFFFFFF, dark: 0xEDE9F7)
+
+  // The names the app used before the design system, kept while screens move over.
+  static let ground = surface
+  static let secondary = inkMuted
+  static let lavender = surfaceSunken
+  static let border = line
+  static let live = alarm
+  static let liveText = alarmText
   /// The "alarms are off" card: dark in both themes so it never blends in.
-  static let alertCard = Color(light: 0x17132A, dark: 0x2A2346)
-  /// The alarm's tint on the lock screen, which is always dark.
-  static let ringTint = Color(hex: 0x7C55F2)
+  static let alertCard = night
+  /// The alarm's tint on the lock screen, which is always dark: sunrise, the morning's colour.
+  static let ringTint = Color(hex: 0xFF9A3D)
   /// The reply screen's surround: warm white in both themes, it is the light for your face.
   static let warm = Color(hex: 0xFFF6EC)
-  /// The warm second colour, for what's felt rather than done: their sentence, their voice again.
-  static let peach = Color(light: 0xFFF1E4, dark: 0x2A1D16)
-  static let peachInk = Color(light: 0x8A4B22, dark: 0xFFC9A3)
+  static let peach = sunriseSoft
+  static let peachInk = sunriseText
 }
 
 // MARK: Motion
-// One vocabulary for the whole app. Whatever answers a touch or arrives on screen starts fast and settles soft:
-// nothing eases in, nothing lasts longer than 0.3 s. With Reduce Motion on, movement goes and fades stay.
+// The design system's motion page (claude.ai/artifact/6S27M6AqGnwFcrqamvyAAj): seven tokens, two press rules, four
+// peaks. Calm everywhere, the one bounce kept for the peaks. Screens pick from these; none writes its own curve or
+// duration. With Reduce Motion on, movement becomes a fade and the bounce goes; presses, colours and haptics stay.
 
 extension Animation {
-  /// A control answering the finger.
+  /// A finger on a control: a lip sinks 4 pt, anything else shrinks to 0.96. Letting go uses it too.
   static let press = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.14)
-  /// A step, a card or a line arriving.
+  /// A change in place: a pick, a chip, a colour, a number. Also every exit: leaving is quicker than arriving.
+  static let quick = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)
+  /// Something arriving: a card, a line, Home's words (`Motion.stagger` apart).
   static let settle = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)
+  /// Something travelling: the night steps sideways, a switch's knob, the progress bar. A spring, so it turns around
+  /// smoothly when interrupted.
+  static let move = Animation.spring(duration: 0.35, bounce: 0)
+  /// The four peaks, and only them: you're up, Sent, Plus is on, a reaction. The app's one bounce.
+  static let peak = Animation.spring(duration: 0.5, bounce: 0.45)
+  /// Tied to a clock: the dare's ring, the recording meter. Time doesn't speed up or slow down.
+  static func time(_ seconds: Double) -> Animation { .linear(duration: seconds) }
+  /// Half a breath: the Filming dot goes there and back with it, only while the app films or waits.
+  static let ambient = Animation.easeInOut(duration: Motion.breath / 2)
 }
 
-/// One step giving way to the next: the new one rises a little out of a soft blur, the old one fades into it.
-/// It has no direction, so Back uses it too.
-struct StepTransition: Transition {
+enum Motion {
+  /// Between pieces arriving together.
+  static let stagger = 0.06
+  /// A press on anything without a lip.
+  static let shrink: CGFloat = 0.96
+  /// One breath of a loop, in seconds.
+  static let breath = 1.6
+  static var moves: Bool { !UIAccessibility.isReduceMotionEnabled }
+}
+
+/// The four haptics, each tied to a token so the hand learns the app the way the eye does.
+extension SensoryFeedback {
+  /// Picking anything: a row, a chip, an emoji, a day, a switch, the time wheel.
+  static let tick = SensoryFeedback.selection
+  /// A lip button as the finger lands; recording starting and stopping.
+  static let tap = SensoryFeedback.impact(flexibility: .soft, intensity: 0.6)
+  /// The four peaks, with the pop. Nowhere else.
+  static let thump = SensoryFeedback.success
+  /// Something didn't work, with the line that says why.
+  static let buzz = SensoryFeedback.error
+}
+
+/// Arriving: 10 pt up, out of a 6 pt blur. With Reduce Motion, a fade.
+struct Rise: Transition {
   func body(content: Content, phase: TransitionPhase) -> some View {
-    let moves = !UIAccessibility.isReduceMotionEnabled
+    let moves = Motion.moves && phase == .willAppear
     content
       .opacity(phase.isIdentity ? 1 : 0)
-      .blur(radius: phase.isIdentity || !moves ? 0 : 8)
-      .offset(y: phase == .willAppear && moves ? 12 : 0)
+      .blur(radius: moves ? 6 : 0)
+      .offset(y: moves ? 10 : 0)
   }
 }
 
-extension Transition where Self == StepTransition {
-  static var step: StepTransition { StepTransition() }
+extension AnyTransition {
+  /// One state giving way to the next: the new one rises (with the animation in effect, `settle`), the old one fades
+  /// out with `quick`.
+  static var step: AnyTransition { .asymmetric(insertion: AnyTransition(Rise()), removal: .opacity.animation(.quick)) }
 }
 
 /// One icon turning into another inside a control.
@@ -77,12 +151,12 @@ struct IconSwap: Transition {
   func body(content: Content, phase: TransitionPhase) -> some View {
     content
       .opacity(phase.isIdentity ? 1 : 0)
-      .scaleEffect(phase.isIdentity ? 1 : 0.5)
+      .scaleEffect(phase.isIdentity ? 1 : 0.9)
       .blur(radius: phase.isIdentity ? 0 : 4)
   }
 }
 
-/// A piece arriving on its own: a short rise and fade, `order` beats of 60 ms after the first one.
+/// A piece arriving on its own: the same rise, `order` beats of `Motion.stagger` after the first one.
 private struct Enter: ViewModifier {
   let order: Int
   @State private var shown = false
@@ -90,41 +164,59 @@ private struct Enter: ViewModifier {
   func body(content: Content) -> some View {
     content
       .opacity(shown ? 1 : 0)
-      .offset(y: shown || UIAccessibility.isReduceMotionEnabled ? 0 : 10)
-      .onAppear { withAnimation(Animation.settle.delay(Double(order) * 0.06)) { shown = true } }
+      .blur(radius: shown || !Motion.moves ? 0 : 6)
+      .offset(y: shown || !Motion.moves ? 0 : 10)
+      .onAppear {
+        guard !shown else { return }
+        withAnimation(Animation.settle.delay(Double(order) * Motion.stagger)) { shown = true }
+      }
+  }
+}
+
+/// A peak's centrepiece arriving: from 0.7, with the one bounce. With Reduce Motion, a fade.
+private struct Pop: ViewModifier {
+  let delay: Double
+  @State private var shown = false
+
+  func body(content: Content) -> some View {
+    content
+      .scaleEffect(shown || !Motion.moves ? 1 : 0.7)
+      .opacity(shown ? 1 : 0)
+      .onAppear {
+        guard !shown else { return }
+        withAnimation((Motion.moves ? Animation.peak : .settle).delay(delay)) { shown = true }
+      }
   }
 }
 
 extension View {
   func enter(_ order: Int = 0) -> some View { modifier(Enter(order: order)) }
+  func pop(after delay: Double = 0) -> some View { modifier(Pop(delay: delay)) }
 }
 
-/// Anything pressable that isn't a pill gives a little under the finger, so the tap feels heard. The ball springs
-/// back: it's inflated.
+/// Anything pressable without a lip (a face, an emoji, a thumbnail, the close X) shrinks to 0.96 under the finger.
 struct Pressable: ButtonStyle {
-  var scale: CGFloat = 0.97
-  var bouncy = false
-
   func makeBody(configuration: Configuration) -> some View {
-    let pressed = configuration.isPressed
     configuration.label
       .contentShape(Rectangle())  // the whole surface answers, gaps included
-      .scaleEffect(pressed ? scale : 1)
-      .animation(pressed || !bouncy ? .press : .spring(duration: 0.4, bounce: 0.4), value: pressed)
+      .scaleEffect(configuration.isPressed ? Motion.shrink : 1)
+      .animation(.press, value: configuration.isPressed)
   }
 }
 
-/// A text-only button: quiet, but a full 44 pt target that answers the press.
+/// A text-only button: quiet, but a full 44 pt target that answers the press. The design system's ghost.
 struct QuietStyle: ButtonStyle {
   var muted = false
 
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
-      .font(muted ? .subheadline.weight(.semibold) : .body.weight(.semibold))
-      .foregroundStyle(muted ? Palette.secondary : Palette.violetText)
+      .font(.label)
+      .textCase(.uppercase)
+      .tracking(0.6)
+      .foregroundStyle(muted ? Palette.inkMuted : Palette.violetText)
       .frame(minWidth: 44, minHeight: 44)
       .contentShape(Rectangle())
-      .opacity(configuration.isPressed ? 0.5 : 1)
+      .scaleEffect(configuration.isPressed ? Motion.shrink : 1)
       .animation(.press, value: configuration.isPressed)
   }
 }
@@ -137,7 +229,7 @@ struct LiveDot: View {
     Circle()
       .fill(Palette.live)
       .frame(width: size, height: size)
-      .phaseAnimator([1.0, 0.3]) { dot, opacity in dot.opacity(opacity) } animation: { _ in .easeInOut(duration: 0.7) }
+      .phaseAnimator(Motion.moves ? [1.0, 0.3] : [1.0]) { dot, opacity in dot.opacity(opacity) } animation: { _ in .ambient }
       .accessibilityHidden(true)
   }
 }
@@ -156,25 +248,21 @@ struct CheckBadge: View {
       .background(Palette.lavender, in: Circle())
       .scaleEffect(shown || UIAccessibility.isReduceMotionEnabled ? 1 : 0.8)
       .opacity(shown ? 1 : 0)
-      .onAppear { withAnimation(.spring(duration: 0.45, bounce: 0.3).delay(0.12)) { shown = true } }
+      .onAppear { withAnimation(.settle.delay(Motion.stagger * 2)) { shown = true } }
   }
 }
 
-/// Titles, rounded like the icon's letters, scaling with the reader's text size.
-// ponytail: SF Pro Rounded stands in for Fredoka (the canvas face) until the font file is added to the app.
+/// The one screen title: the design system's display style, 34 pt heavy rounded, scaling with the reader's text size.
+/// `size` is ignored: every title is the same size now.
 struct Display: View {
   private let text: Text
-  @ScaledMetric private var size: CGFloat
 
-  init(_ text: Text, size: CGFloat = 42) {
-    self.text = text
-    _size = ScaledMetric(wrappedValue: size, relativeTo: .largeTitle)
-  }
-  init(_ string: String, size: CGFloat = 42) { self.init(Text(string), size: size) }
+  init(_ text: Text, size: CGFloat = 34) { self.text = text }
+  init(_ string: String, size: CGFloat = 34) { self.init(Text(string), size: size) }
 
   var body: some View {
     text
-      .font(.system(size: size, weight: .semibold, design: .rounded))
+      .font(.display)
       .tracking(-0.4)
       .foregroundStyle(Palette.ink)
       .fixedSize(horizontal: false, vertical: true)
@@ -195,43 +283,21 @@ struct Wordmark: View {
 }
 
 
-/// Full-width pill: violet, or lavender with violet text.
+/// The full-width button of a screen: the design system's primary (or secondary) slab with its lip.
 struct PillStyle: ButtonStyle {
   var prominent = true
-  @Environment(\.isEnabled) private var enabled
+  var kind: LipButtonStyle.Kind? = nil
 
   func makeBody(configuration: Configuration) -> some View {
-    let pressed = configuration.isPressed
-    configuration.label
-      .font(.headline)
-      .frame(maxWidth: .infinity, minHeight: 56)
-      .foregroundStyle(prominent ? Palette.onViolet : Palette.violetText)
-      .background(prominent ? Palette.violet : Palette.lavender, in: Capsule())
-      // Pressed, it sits closer to the page: its shadow tightens with it.
-      .shadow(
-        color: prominent && enabled ? Palette.violet.opacity(pressed ? 0.18 : 0.25) : .clear, radius: pressed ? 4 : 9,
-        y: pressed ? 3 : 8
-      )
-      .opacity(!enabled ? 0.45 : pressed ? 0.9 : 1)
-      .scaleEffect(pressed ? 0.97 : 1)
-      .animation(.press, value: pressed)
-      .animation(.settle, value: enabled)
+    LipButtonStyle(kind: kind ?? (prominent ? .primary : .secondary)).makeBody(configuration: configuration)
   }
 }
 
-/// A compact pill for a card or a row.
+/// A compact button for a card or a row: the small slab.
 struct SmallPillStyle: ButtonStyle {
   var prominent = true
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .font(.subheadline.weight(.bold))
-      .padding(.horizontal, 18)
-      .frame(minHeight: 44)
-      .foregroundStyle(prominent ? Palette.onViolet : Palette.violetText)
-      .background(prominent ? Palette.violet : Palette.lavender, in: Capsule())
-      .opacity(configuration.isPressed ? 0.9 : 1)
-      .scaleEffect(configuration.isPressed ? 0.96 : 1)
-      .animation(.press, value: configuration.isPressed)
+    LipButtonStyle(kind: prominent ? .primary : .secondary, small: true, block: false).makeBody(configuration: configuration)
   }
 }
 
@@ -250,7 +316,7 @@ struct CircleIcon: View {
         .frame(width: 44, height: 44)
         .background(fill, in: Circle())
     }
-    .buttonStyle(Pressable(scale: 0.92))
+    .buttonStyle(Pressable())
     .accessibilityLabel(label)
   }
 }
@@ -287,7 +353,7 @@ struct Ball: View {
           .transition(IconSwap())
       }
     }
-    .animation(.settle, value: stop)
+    .animation(.quick, value: stop)
     .frame(width: size, height: size)
     .shadow(color: Palette.violet.opacity(0.35), radius: 15, y: 14)
   }
@@ -307,7 +373,7 @@ struct Bars: View {
       }
     }
     .frame(height: maxHeight)
-    .animation(.linear(duration: 0.09), value: levels)  // flows between two readings of the microphone
+    .animation(.time(0.09), value: levels)  // flows between two readings of the microphone
     .accessibilityHidden(true)
   }
 
@@ -350,7 +416,7 @@ struct VoiceCard: View {
         }
       }
       .frame(height: 46)
-      .animation(.linear(duration: 0.12), value: played)
+      .animation(.time(0.12), value: played)
       .accessibilityHidden(true)
       if compact {
         Text("\(Text(name).bold().foregroundStyle(Color(hex: 0x17132A))) \(Text("· \(caption)").foregroundStyle(Color(hex: 0x625C7A)))")
@@ -372,7 +438,7 @@ struct VoiceCard: View {
 
 // MARK: Alarm pieces
 
-/// A wake range written like a clock: "6:00 to 6:30", the times big, the "to" small.
+/// A day's wake-up time written like a clock: "6:30". Since 1.0.1 a window is one time; its end is the one shown.
 struct RangeText: View {
   let window: Window
   let zone: TimeZone
@@ -380,15 +446,15 @@ struct RangeText: View {
   var color: Color = Palette.ink
 
   var body: some View {
-    let from = Clock.time(minute: window.start, in: zone), to = Clock.time(minute: window.end, in: zone)
-    Text("\(from)\(Text(" to ").font(.system(size: size * 0.42, weight: .regular, design: .rounded)).foregroundStyle(Palette.secondary.opacity(0.7)))\(to)")
+    let to = Clock.time(minute: window.end, in: zone)
+    Text(to)
       .font(.system(size: size, weight: .semibold, design: .rounded))
       .tracking(-0.5)
       .monospacedDigit()
       .foregroundStyle(color)
       .lineLimit(1)
       .minimumScaleFactor(0.6)
-      .accessibilityLabel("\(from) to \(to)")
+      .accessibilityLabel(to)
   }
 }
 
@@ -437,13 +503,11 @@ struct Tag: View {
   }
 }
 
-/// The small capitalised line naming a card or a section.
+/// The small capitalised line naming a card or a section (the design system's label).
 struct Overline: View {
   let text: String
   init(_ text: String) { self.text = text }
-  var body: some View {
-    Text(text.uppercased()).font(.caption.weight(.bold)).tracking(0.8).foregroundStyle(Palette.secondary)
-  }
+  var body: some View { Eyebrow(text) }
 }
 
 /// A card: white with a hairline, or tinted.
@@ -512,9 +576,9 @@ enum Appearance: String, CaseIterable, Identifiable {
   var id: String { rawValue }
   var label: String {
     switch self {
-    case .system: "Phone"
+    case .system: "Auto"
     case .light: "Light"
-    case .dark: "Dark"
+    case .dark: "Night"
     }
   }
 

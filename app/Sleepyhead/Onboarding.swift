@@ -50,7 +50,7 @@ struct Lead: View {
   let text: String
   init(_ text: String) { self.text = text }
   var body: some View {
-    Text(text).font(.callout).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+    Text(text).font(.bodyText).foregroundStyle(Palette.inkMuted).fixedSize(horizontal: false, vertical: true)
   }
 }
 
@@ -61,11 +61,9 @@ struct Lead: View {
 /// The wake-up time isn't asked here: it's the first card on Home, and nothing rings until it's set.
 struct OnboardingView: View {
   let model: AppModel
-  enum Step: Hashable { case name, permissions, choose, paywall, code }
+  enum Step: Hashable { case name, permissions, code }
   @State private var path: [Step] = []
   @State private var name = ""
-  /// Bars of the hero's voice card already "played": on first sight, the message plays once.
-  @State private var played: Int? = UIAccessibility.isReduceMotionEnabled ? nil : 0
 
   private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -78,60 +76,47 @@ struct OnboardingView: View {
         .navigationDestination(for: Step.self) { step in
           switch step {
           case .name: NameStep(name: $name) { path.append(.permissions) }
-          case .permissions: PermissionsStep(model: model) { path.append(.choose) }
-          case .choose: ChooseStep(name: entered, start: { path.append(.paywall) }, join: { path.append(.code) })
-          case .paywall: PaywallView(model: model, back: { path.removeLast() }) { await model.pair(name: entered, code: nil) }
+          case .permissions:
+            #if DEBUG
+              PermissionsStep(model: model) { await model.pair(name: entered, code: nil) } bothSides: { partner in
+                Task { await model.startTestPair(me: entered, partner: partner) }
+              }
+            #else
+              PermissionsStep(model: model) { await model.pair(name: entered, code: nil) }
+            #endif
           case .code: JoinCodeView(model: model, name: entered)
           }
         }
     }
   }
 
-  /// Only the pitch: the picture, the line, one button.
+  /// The pitch, and both doors: start a pair, or join one with a code.
   private var welcome: some View {
     Screen {
       Wordmark().frame(minHeight: 44)
-      // The first screen anyone sees arrives piece by piece. The button below never waits for it.
-      hero.padding(.top, 16).enter(0)
-      Display("You snooze a buzzer.\nYou don't snooze them.", size: 34)
-        .padding(.top, 24)
+      // The first screen anyone sees arrives piece by piece. The buttons below never wait for it.
+      banner.padding(.top, Space.s4).enter(0)
+      Display("You snooze a buzzer.\nYou don't snooze them.")
+        .padding(.top, Space.s6)
         .enter(1)
-      Text("Someone you love records your alarm and picks the minute it rings.")
-        .font(.body)
-        .foregroundStyle(Palette.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.top, 12)
+      Lead("Someone you love records your alarm and picks what you do to stop it.")
+        .padding(.top, Space.s2)
         .enter(2)
     } footer: {
-      Button("Get started") { path.append(.name) }.buttonStyle(PillStyle())
-      // Whoever arrives from an invite looks for where the code goes.
-      Text("Got a code from someone? You'll type it in a minute.")
-        .font(.footnote)
-        .foregroundStyle(Palette.secondary)
-        .multilineTextAlignment(.center)
-        .padding(.top, 6)
+      Button("Get started") { path.append(.name) }.buttonStyle(LipButtonStyle())
+      Button("I have a code") { path.append(.code) }.buttonStyle(LipButtonStyle(kind: .ghost))
     }
     .toolbar(.hidden, for: .navigationBar)
   }
 
-  /// The product in one picture: their voice, pinned on your sleepy face.
-  private var hero: some View {
-    // Two eyes just opening (an AI-made selfie, design/faces/…-06-eyes, cropped), filling the whole card.
+  /// The product in one picture: half asleep, he does the dance she dared him to; she laughs from her phone.
+  private var banner: some View {
     Color.clear
-      .frame(height: 280)
-      .background { Image("HeroEyes").resizable().scaledToFill() }
-      .overlay(alignment: .topLeading) { VoiceCard(name: "Sam", caption: "0:12", played: played, compact: true).padding(12) }
-      .clipShape(RoundedRectangle(cornerRadius: 28))
-      .task {
-        guard played != nil else { return }
-        try? await Task.sleep(for: .milliseconds(500))
-        for bar in 1...12 {
-          played = bar
-          try? await Task.sleep(for: .milliseconds(120))
-        }
-      }
+      .frame(height: 260)
+      .overlay(alignment: .trailing) { Image("PaywallBanner").resizable().scaledToFill() }
+      .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
       .accessibilityElement()
-      .accessibilityLabel("Their voice, playing over your sleepy face")
+      .accessibilityLabel("Half asleep, he does the dance she dared him to. She laughs, watching from her phone.")
   }
 }
 
@@ -175,13 +160,13 @@ struct NameStep: View {
         .frame(minHeight: 56)
         .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(focused ? Palette.violet : Palette.border, lineWidth: focused ? 2 : 1))
-        .animation(.press, value: focused)
+        .animation(.quick, value: focused)
         .padding(.top, 8)
         .onSubmit { if ready { next() } }
     } footer: {
       Button("Continue", action: next).buttonStyle(PillStyle()).disabled(!ready)
     }
-    .toolbar { ToolbarItem(placement: .principal) { StepBar(step: 1, of: 3) } }
+    .toolbar { ToolbarItem(placement: .principal) { StepBar(step: 1, of: 2) } }
     .task {
       // The screen is still sliding in: asking for the keyboard too early gets ignored.
       try? await Task.sleep(for: .milliseconds(400))
@@ -194,7 +179,12 @@ struct NameStep: View {
 
 struct PermissionsStep: View {
   let model: AppModel
-  let next: () -> Void
+  let start: () async -> Void
+  /// Debug builds: a test pair with a partner you play yourself (Settings switches sides).
+  var bothSides: ((String) -> Void)? = nil
+  @State private var busy = false
+  @State private var askPartner = false
+  @State private var partner = "Sam"
 
   var body: some View {
     Screen {
@@ -216,14 +206,34 @@ struct PermissionsStep: View {
       }
       .padding(.top, 28)
     } footer: {
-      Button("Continue", action: next).buttonStyle(PillStyle())
+      Button(busy ? "One second…" : "Continue") {
+        busy = true
+        Task {
+          await start()
+          busy = false
+        }
+      }
+      .buttonStyle(LipButtonStyle())
+      .disabled(busy)
+      if let error = model.error { ErrorLine(error) }
       Text("Skip any of them. You can turn them on later in Settings.")
-        .font(.footnote)
-        .foregroundStyle(Palette.secondary)
+        .font(.detail)
+        .foregroundStyle(Palette.inkMuted)
         .multilineTextAlignment(.center)
-        .padding(.top, 6)
+        .padding(.top, Space.s1)
+      if let bothSides {
+        Button("Play both sides (debug build)") { askPartner = true }
+          .buttonStyle(LipButtonStyle(kind: .ghost))
+          .alert("Your test partner's name", isPresented: $askPartner) {
+            TextField("Their name", text: $partner)
+            Button("Start") { bothSides(partner.trimmingCharacters(in: .whitespaces).isEmpty ? "Sam" : partner) }
+            Button("Cancel", role: .cancel) {}
+          } message: {
+            Text("It shows on your alarm. Switch sides in Settings.")
+          }
+      }
     }
-    .toolbar { ToolbarItem(placement: .principal) { StepBar(step: 2, of: 3) } }
+    .toolbar { ToolbarItem(placement: .principal) { StepBar(step: 2, of: 2) } }
     .task { await model.checkPermissions() }
   }
 }
@@ -259,7 +269,7 @@ private struct PermissionRow: View {
           .padding(.horizontal, 12)
           .frame(minHeight: 36)
           .background(Palette.ground, in: Capsule())
-          .transition(.scale(scale: 0.9).combined(with: .opacity))
+          .transition(.step)
       } else if denied {
         Button("Settings") { AppModel.openSettings() }.buttonStyle(SmallPillStyle(prominent: false))
       } else {
@@ -280,61 +290,11 @@ private struct PermissionRow: View {
     .padding(16)
     .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 22))
     .animation(.settle, value: on)
-    .sensoryFeedback(.success, trigger: on) { _, now in now }
+    .sensoryFeedback(.tick, trigger: on) { _, now in now }
   }
 }
 
-// MARK: 3 · Start a pair, or join one
-
-struct ChooseStep: View {
-  let name: String
-  let start: () -> Void
-  let join: () -> Void
-
-  var body: some View {
-    Screen {
-      Display("Last thing, \(name).", size: 38).padding(.top, 12)
-      Lead("Two people, one pair. Is this the start of yours?").padding(.top, 12)
-      choice(symbol: "plus", title: "Start a pair", detail: "You'll get a code to send to your person.", prominent: true, action: start)
-        .padding(.top, 32)
-      choice(symbol: "keyboard", title: "I have a code", detail: "Your person sent you six letters.", prominent: false, action: join)
-        .padding(.top, 12)
-    } footer: {
-      Text("No account, no email. Unpair and it's all deleted.").font(.footnote).foregroundStyle(Palette.secondary)
-    }
-    .toolbar { ToolbarItem(placement: .principal) { StepBar(step: 3, of: 3) } }
-  }
-
-  private func choice(symbol: String, title: String, detail: String, prominent: Bool, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      HStack(spacing: 16) {
-        Image(systemName: symbol)
-          .font(.system(size: 21, weight: .bold))
-          .foregroundStyle(prominent ? Palette.onViolet : Palette.peachInk)
-          .frame(width: 52, height: 52)
-          .background(prominent ? Palette.violet : Palette.peach, in: Circle())
-          .accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: 3) {
-          Text(title).font(.title3.weight(.bold)).foregroundStyle(Palette.ink)
-          Text(detail).font(.subheadline).foregroundStyle(Palette.secondary).multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        Spacer(minLength: 8)
-        Image(systemName: "chevron.right")
-          .font(.footnote.weight(.bold))
-          .foregroundStyle(prominent ? Palette.violetText : Palette.secondary)
-          .accessibilityHidden(true)
-      }
-      .padding(20)
-      .background(prominent ? Palette.lavender : Palette.ground, in: RoundedRectangle(cornerRadius: 24))
-      .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(prominent ? Palette.violet : Palette.border, lineWidth: prominent ? 2 : 1.5))
-      .contentShape(RoundedRectangle(cornerRadius: 24))
-    }
-    .buttonStyle(Pressable(scale: 0.98))
-  }
-}
-
-// MARK: Code (whoever joins)
+// MARK: I have a code
 
 struct JoinCodeView: View {
   let model: AppModel
@@ -391,8 +351,7 @@ struct JoinCodeView: View {
                   .stroke(index == code.count && focused ? Palette.violet : Palette.ink.opacity(letter.isEmpty ? 0.25 : 1), lineWidth: 2))
           }
         }
-        .animation(.press, value: code)
-        .animation(.press, value: focused)
+        .animation(.quick, value: focused)  // the code itself fills in at once: typing never animates
         // A wrong code shakes its head, the way the passcode screen does.
         .phaseAnimator(UIAccessibility.isReduceMotionEnabled ? [CGFloat(0)] : [0, -9, 8, -6, 4], trigger: misses) { tiles, x in
           tiles.offset(x: x)
@@ -406,7 +365,7 @@ struct JoinCodeView: View {
       .onTapGesture { focused = true }
       .padding(.top, 30)
       .onChange(of: model.error) { _, error in if error != nil { misses += 1 } }
-      .sensoryFeedback(.error, trigger: misses)
+      .sensoryFeedback(.buzz, trigger: misses)
 
       if asksName {
         Text("Your first name").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.secondary).padding(.top, 28)
@@ -418,7 +377,7 @@ struct JoinCodeView: View {
           .frame(minHeight: 52)
           .background(Palette.lavender, in: RoundedRectangle(cornerRadius: 16))
           .overlay(RoundedRectangle(cornerRadius: 16).stroke(nameFocused ? Palette.violet : Palette.border, lineWidth: nameFocused ? 2 : 1))
-          .animation(.press, value: nameFocused)
+          .animation(.quick, value: nameFocused)
           .padding(.top, 8)
           .onSubmit(join)
         Text("So they see who joined.").font(.footnote).foregroundStyle(Palette.secondary).padding(.top, 6)
@@ -456,16 +415,16 @@ struct WakeTimeView: View {
   @State private var latest = Clock.date(forMinute: 390)
   @State private var busy = false
 
-  /// They pick a minute in the half hour before the time you must be up.
+  /// It rings at that time (since 1.0.1, no secret minute before it).
   private var window: Window {
     let end = Clock.minute(of: latest)
-    return Window(start: max(0, end - 30), end: end)
+    return Window(start: end, end: end)
   }
 
   var body: some View {
     Screen {
       Display("When do you need to be up\(model.state.map { ", \($0.me.name)" } ?? "")?", size: 38).padding(.top, 24)
-      Lead("They'll pick a secret minute in the half hour before. Never later than this.").padding(.top, 12)
+      Lead("Your alarm rings then. They pick how you wake up.").padding(.top, 12)
 
       DatePicker("The latest you can get up", selection: $latest, displayedComponents: .hourAndMinute)
         .datePickerStyle(.wheel)
@@ -474,7 +433,7 @@ struct WakeTimeView: View {
         .padding(.top, 12)
 
       Label {
-        Text("Rings between \(Text(Clock.time(minute: window.start, in: .current)).bold()) and \(Text(Clock.time(minute: window.end, in: .current)).bold()), your time")
+        Text("Rings at \(Text(Clock.time(minute: window.end, in: .current)).bold()), your time")
       } icon: {
         Image(systemName: "alarm").foregroundStyle(Palette.violet)
       }
@@ -701,7 +660,7 @@ struct WaitingView: View {
                 .phaseAnimator([false, true]) { halo, out in
                   halo.scaleEffect(out ? 3 : 1).opacity(out ? 0 : 0.4)
                 } animation: { out in
-                  out ? .easeOut(duration: 1.6) : .linear(duration: 0.01)
+                  out ? .easeOut(duration: Motion.breath) : .linear(duration: 0.01)
                 }
             }
           }
@@ -709,16 +668,7 @@ struct WaitingView: View {
       }
       .padding(.top, 18)
       Display("Now we wait for them.", size: 40).padding(.top, 10)
-      if model.alarms == .authorized {
-        Text("Until they record, your backup rings at \(Text(backup).bold()) with a normal tone. Never a silent morning.")
-          .font(.callout)
-          .foregroundStyle(Palette.ink)
-          .fixedSize(horizontal: false, vertical: true)
-          .padding(.top, 12)
-      } else {
-        // No promise the phone can't keep.
-        AlarmsOffCard(model: model).padding(.top, 16)
-      }
+      Lead("We'll tell you the moment they join. Then it starts tonight.").padding(.top, Space.s2)
 
       VStack(alignment: .leading, spacing: 4) {
         Text("Hear what it sounds like").font(.headline).foregroundStyle(Palette.ink)
@@ -732,7 +682,7 @@ struct WaitingView: View {
               .frame(width: 48, height: 48)
               .background(Palette.violet, in: Circle())
           }
-          .buttonStyle(Pressable(scale: 0.93))
+          .buttonStyle(Pressable())
           .accessibilityLabel("Play the sample alarm")
           Bars(maxHeight: 38)
           Spacer(minLength: 0)
@@ -782,7 +732,6 @@ struct WaitingView: View {
     }
   }
 
-  private var backup: String { Clock.time(minute: model.state?.me.window.end ?? 390, in: .current) }
 
   private func playSample() {
     guard let url = Bundle.main.url(forResource: "Sample", withExtension: "caf") else { return }

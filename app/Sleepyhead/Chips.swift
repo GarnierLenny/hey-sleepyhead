@@ -4,10 +4,11 @@ import SwiftUI
 // the values, and you tap a chip to change it.
 
 /// Wraps its children like words in a paragraph: left to right, then onto the next line, each line centred
-/// vertically so words and taller chips sit on the same middle.
+/// vertically so words and taller chips sit on the same middle. Two lines are balanced: the break goes where both
+/// lines are closest in width, so no word is left alone on the second one.
 struct SentenceLayout: Layout {
-  var spacing: CGFloat = 8
-  var lineSpacing: CGFloat = 8
+  var spacing: CGFloat = 9
+  var lineSpacing: CGFloat = 6
 
   private struct Item {
     var index: Int
@@ -38,12 +39,30 @@ struct SentenceLayout: Layout {
   }
 
   private func arrange(_ subviews: Subviews, width: CGFloat) -> [Line] {
+    let sizes = subviews.map { subview in
+      let size = subview.sizeThatFits(.unspecified)
+      return size.width > width ? subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) : size  // a long chip wraps inside
+    }
+    let greedy = wrap(sizes, width: width) { _ in false }
+    guard greedy.count == 2, let split = Self.balancedSplit(sizes.map(\.width), spacing: spacing, width: width) else { return greedy }
+    return wrap(sizes, width: width) { $0 == split }
+  }
+
+  /// Where to break two lines so the longer one is as short as possible, both still fitting.
+  static func balancedSplit(_ widths: [CGFloat], spacing: CGFloat, width: CGFloat) -> Int? {
+    func span(_ range: Range<Int>) -> CGFloat {
+      range.isEmpty ? 0 : range.map { widths[$0] }.reduce(0, +) + spacing * CGFloat(range.count - 1)
+    }
+    return (1..<max(widths.count, 1))
+      .filter { span(0..<$0) <= width && span($0..<widths.count) <= width }
+      .min { max(span(0..<$0), span($0..<widths.count)) < max(span(0..<$1), span($1..<widths.count)) }
+  }
+
+  private func wrap(_ sizes: [CGSize], width: CGFloat, breakBefore: (Int) -> Bool) -> [Line] {
     var lines = [Line()]
-    for (index, subview) in subviews.enumerated() {
-      var size = subview.sizeThatFits(.unspecified)
-      if size.width > width { size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) }  // a long chip wraps inside
+    for (index, size) in sizes.enumerated() {
       var line = lines.removeLast()
-      if !line.items.isEmpty, line.width + spacing + size.width > width {
+      if !line.items.isEmpty, breakBefore(index) || line.width + spacing + size.width > width {
         let next = Line(y: line.y + line.height + lineSpacing)
         lines.append(line)
         line = next
@@ -63,11 +82,11 @@ extension EnvironmentValues {
   @Entry var revealDelay: Double = 0
 }
 
-/// The sentence, arriving piece by piece the first time it shows: each word rises out of a soft blur, 70 ms after
+/// The sentence, arriving piece by piece the first time it shows: each word rises out of a soft blur, 60 ms after
 /// the one before. Quick and once: coming back to Home doesn't replay it, a new sentence (a new moment) does.
 struct HomeSentence<Content: View>: View {
   @ViewBuilder var content: Content
-  static var step: Double { 0.07 }
+  static var step: Double { Motion.stagger }
 
   var body: some View {
     SentenceLayout {
@@ -81,8 +100,7 @@ struct HomeSentence<Content: View>: View {
   }
 }
 
-/// One piece of the sentence arriving: fade, rise 10 points, unblur. A long, soft ease-out: quick to start, slow to
-/// settle, so the words glide in rather than snap.
+/// One piece of the sentence arriving: the app's rise (10 pt, out of a 6 pt blur) with `settle`.
 private struct Reveal: ViewModifier {
   let delay: Double
   @State private var shown = false
@@ -95,7 +113,7 @@ private struct Reveal: ViewModifier {
       .blur(radius: shown || !moves ? 0 : 6)
       .onAppear {
         guard !shown else { return }
-        withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: moves ? 0.7 : 0.25).delay(moves ? delay : 0)) { shown = true }
+        withAnimation(Animation.settle.delay(moves ? delay : 0)) { shown = true }
       }
   }
 }
@@ -112,16 +130,16 @@ struct Words: View {
   }
 }
 
-/// The sentence's two type sizes: the words, and the values inside chips.
+/// One size for the whole sentence: a chip is a word at the sentence's own size, not a smaller badge.
 enum SentenceStyle {
-  static let words = Font.system(size: 30, weight: .semibold, design: .rounded)
-  static let chip = Font.system(size: 20, weight: .semibold, design: .rounded)
+  static let words = Font.display
+  static let chip = Font.display
 }
 
-/// A value inside the sentence: a soft pill, 44 points tall so a thumb finds it.
+/// A value inside the sentence: a word you can press. White, a control-coloured edge and lip, 46 pt tall.
 struct Chip<Label: View>: View {
 
-  var fill: Color = Palette.lavender
+  var fill: Color = Palette.surface
   var ink: Color = Palette.violetText
   @ViewBuilder var label: Label
 
@@ -130,10 +148,11 @@ struct Chip<Label: View>: View {
       .font(SentenceStyle.chip)
       .foregroundStyle(ink)
       .padding(.horizontal, 14)
-      .frame(minHeight: 44)
-      .background(fill, in: Capsule())
-      .overlay(Capsule().strokeBorder(ink.opacity(0.14)))  // a hairline: a thing you can tap, not a highlight
-      .contentShape(Capsule())
+      .frame(minHeight: 46)
+      .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+      .lipped(
+        RoundedRectangle(cornerRadius: Radius.md, style: .continuous), fill: fill, stroke: Palette.lineControl,
+        lip: Palette.lineControl)
   }
 }
 
@@ -143,18 +162,18 @@ struct FaceChip: View {
   var image: UIImage?
 
   var body: some View {
-    Chip(ink: Palette.ink) {
-      Avatar(name: name, image: image, size: 32)
+    Chip {
+      Avatar(name: name, image: image, size: 34)
       Text(name)
     }
-    .padding(.leading, -8)  // the face sits close to the pill's edge
+    .padding(.leading, -8)  // the face sits close to the chip's edge
   }
 }
 
 /// The time left until a moment, ticking every second. Even-width digits keep the sentence from shifting.
 struct CountdownChip: View {
   let to: Date
-  var fill: Color = Palette.lavender
+  var fill: Color = Palette.surface
 
   var body: some View {
     Chip(fill: fill) {
@@ -163,7 +182,7 @@ struct CountdownChip: View {
         Text(Countdown.clock(left))
           .monospacedDigit()
           .contentTransition(.numericText(countsDown: true))
-          .animation(.settle, value: left)
+          .animation(.quick, value: left)
           .accessibilityLabel("\(left / 3600) hours \(left % 3600 / 60) minutes")
       }
     }
@@ -177,16 +196,14 @@ struct VoiceChip: View {
 
   var body: some View {
     Chip {
-      Image(systemName: playing || duration == nil ? "waveform" : "play.fill")
-        .font(.system(size: playing || duration == nil ? 18 : 14, weight: .bold))
+      Image(systemName: playing ? "waveform" : "play.fill")
+        .font(.system(size: 22, weight: .bold))
         .symbolEffect(.variableColor.iterative.dimInactiveLayers, isActive: playing)
         .contentTransition(.symbolEffect(.replace))
-        .frame(width: 20)
-      if let duration {
-        Text(String(format: "%d:%02d", Int(duration) / 60, Int(duration) % 60)).monospacedDigit()
-      }
+        .frame(width: 24)
+      Text("your voice")
     }
-    .animation(.settle, value: playing)
+    .animation(.quick, value: playing)
     .accessibilityLabel(playing ? "Playing your voice" : "Your voice")
   }
 }
@@ -203,7 +220,7 @@ struct SayChip: View {
     let letters = Array(say)
     let shown = typed ?? letters.count
     let caret = typed != nil && shown < letters.count
-    Chip(fill: Palette.peach, ink: Palette.peachInk) {
+    Chip(fill: Palette.sunriseSoft, ink: Palette.sunriseText) {
       // The whole sentence holds its place, unseen, so nothing around the chip moves while it types.
       Text(say)
         .multilineTextAlignment(.leading)

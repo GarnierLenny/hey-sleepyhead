@@ -9,6 +9,9 @@ struct SleepyheadApp: App {
   init() {
     #if DEBUG
       Sentence.check()
+      Streak.check()
+      Reaction.check()
+      DareWeek.check()
     #endif
     Store.shared.listen()
   }
@@ -97,7 +100,6 @@ struct RootView: View {
       settled = true
     }
     // The pair is on: the one moment of setup worth feeling.
-    .sensoryFeedback(trigger: route) { old, new in new == .home && old != .loading ? .success : nil }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Palette.ground)
     .tint(Palette.violet)

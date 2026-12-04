@@ -40,6 +40,10 @@ struct ReplyRef: Codable, Equatable, Identifiable {
   var fireAt: Date?
   /// My own reply, my face (GET /replies only). Otherwise theirs.
   var fromMe: Bool?
+  /// The emoji whoever recorded the alarm reacted with (GET /replies only).
+  var reaction: String?
+  /// It answered a dare, not a sentence (GET /replies only).
+  var dare: Bool?
   var mine: Bool { fromMe == true }
 }
 
@@ -58,6 +62,8 @@ struct PairState: Codable {
   var incoming: AlarmRef?
   var sent: AlarmRef?
   var reply: ReplyRef?
+  /// Someone in the pair has Plus: one subscription covers both.
+  var plus: Bool?
 }
 
 struct Joined: Codable {
@@ -112,10 +118,11 @@ enum Api {
   }()
 
   static func request(
-    _ method: String, _ path: String, token: String?, json: [String: Any]? = nil,
+    _ method: String, _ path: String, token: String?, query: [String: String]? = nil, json: [String: Any]? = nil,
     body: Data? = nil, contentType: String? = nil
   ) async throws -> Data {
-    var req = URLRequest(url: base.appending(path: path))
+    let url = base.appending(path: path)
+    var req = URLRequest(url: query.map { url.query($0) } ?? url)
     req.httpMethod = method
     if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
     if let json {

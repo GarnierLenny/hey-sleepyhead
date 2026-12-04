@@ -27,6 +27,7 @@ import { cleanSay } from "./say.ts";
 //   GET /alarm?id=                  the voice, for the two of them.
 //   POST /reply?alarmId=            body: the reply clip (.mp4). Goes to whoever recorded that alarm.
 //   GET /reply?id=                  the clip, for the two of them.
+//   POST /reaction?replyId=&emoji=  my reaction to a reply sent to me (one emoji, or empty to take it back): tells them.
 //   GET /replies                    our mornings: replies sent both ways, newest first (60 at most), each with when its
 //                                   alarm rang and fromMe (my own face) or not (theirs).
 
@@ -58,13 +59,13 @@ const weekdayIn = (tz: string, d: Date) =>
 const scheduleOf = (m: Member): (Window | null)[] =>
   Array.isArray(m.schedule) && m.schedule.length === 7 ? m.schedule : Array(7).fill({ start: m.win_start, end: m.win_end });
 
-/** A valid window, or undefined: same day, 15 minutes to 3 hours. */
+/** A valid day, or undefined. Since 1.0.1 it rings at one time: a range an older app sends becomes its end minute. */
 function cleanWindow(w: unknown): Window | undefined {
   if (w === null || typeof w !== "object") return undefined;
   const { start, end } = w as Record<string, unknown>;
   const ok = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 1440;
-  if (!ok(start) || !ok(end) || end - start < 15 || end - start > 180) return undefined;
-  return { start, end };
+  if (!ok(start) || !ok(end) || end < start || end - start > 180) return undefined;
+  return { start: end, end };
 }
 const param = (req: Request, name: string) => new URL(req.url).searchParams.get(name) ?? "";
 
@@ -127,7 +128,7 @@ const person = (m: Member) => ({ name: m.name, tz: m.tz, window: window(m), sche
 
 const getMe = authed("me", async (_req, me) => {
   const partner = await partnerOf(me);
-  const [p] = await sql`select code, demo from pairs where id = ${me.pair_id}`;
+  const [p] = await sql`select code, demo, plus from pairs where id = ${me.pair_id}`;
   const [incoming] = await sql`select id, fire_at as "fireAt", say, dare from alarms
     where to_member = ${me.id} and fire_at > now() - interval '30 minutes' order by created desc limit 1`;
   const [sent] = await sql`select id, fire_at as "fireAt", say, dare, done_at as "doneAt" from alarms
@@ -139,6 +140,7 @@ const getMe = authed("me", async (_req, me) => {
     partner: partner ? person(partner) : null,
     code: p && !p.demo ? p.code : null,
     demo: Boolean(p?.demo),
+    plus: Boolean(p?.plus),
     incoming: incoming ?? null, sent: sent ?? null, reply: reply ?? null,
   });
 });
@@ -150,6 +152,7 @@ const putMe = authed("update", async (req, me) => {
   let end = b.winEnd === undefined ? me.win_end : minute(b.winEnd);
   // The window can't wrap midnight and lasts 0 to 3 hours.
   if (start === null || end === null || end < start || end - start > 180) return json({ code: "bad_window" }, 400);
+  start = end; // one time, not a range (an older app still sends the half hour before)
   // A schedule: seven days, each a window or off. An older app's single window means the same every day.
   let schedule = b.winStart !== undefined || b.winEnd !== undefined ? null : me.schedule;
   if (b.schedule !== undefined) {
@@ -171,7 +174,10 @@ const putMe = authed("update", async (req, me) => {
     schedule = ${schedule === null ? null : sql.json(schedule)}, push_token = ${pushToken}, push_env = ${pushEnv},
     window_set = ${me.window_set || picked}
     where id = ${me.id}`;
-  if (picked && !me.window_set) {
+  if (b.plus === true) await sql`update pairs set plus = true where id = ${me.pair_id}`;
+  // Nobody to wake on an all-off week: the one who only records doesn't make the other wait.
+  const wakes = schedule ? schedule.some((d) => d !== null) : start !== null;
+  if (picked && !me.window_set && wakes) {
     // Their person was waiting for this to set the first alarm.
     const partner = await partnerOf(me);
     if (partner) await push(partner.push_token, partner.push_env, `${name} picked a wake-up time. Record their alarm 🤫`, { kind: "window" });
@@ -250,10 +256,31 @@ const sendReply = authed("reply", async (req, me) => {
 
 const listReplies = authed("replies", async (_req, me) => {
   const replies = await sql`select r.id, r.alarm_id as "alarmId", r.created, a.fire_at as "fireAt",
-      r.from_member = ${me.id} as "fromMe"
+      r.from_member = ${me.id} as "fromMe", r.reaction, coalesce(a.dare, false) as dare
     from replies r left join alarms a on a.id = r.alarm_id
     where r.to_member = ${me.id} or r.from_member = ${me.id} order by r.created desc limit 60`;
   return json({ replies });
+});
+
+// One emoji (a short grapheme cluster, flags and skin tones included), at most 16 UTF-16 units.
+const cleanEmoji = (v: string) => {
+  const t = v.trim();
+  if (t === "") return "";
+  return t.length <= 16 && /^\p{Extended_Pictographic}/u.test(t) && [...new Intl.Segmenter().segment(t)].length === 1 ? t : null;
+};
+
+const react = authed("reaction", async (req, me) => {
+  const emoji = cleanEmoji(param(req, "emoji"));
+  if (emoji === null) return json({ code: "bad_request" }, 400);
+  const [r] = await sql`update replies set reaction = ${emoji || null}
+    where id = ${param(req, "replyId")} and to_member = ${me.id} returning from_member, alarm_id`;
+  if (!r) return json({ code: "not_found" }, 404);
+  if (emoji) {
+    const [a] = await sql`select dare from alarms where id = ${r.alarm_id}`;
+    const [to] = await sql`select push_token, push_env from members where id = ${r.from_member}`;
+    await push(to?.push_token ?? null, to?.push_env ?? null, `${me.name} reacted ${emoji} to your ${a?.dare ? "dare" : "morning"}`, { kind: "reaction" });
+  }
+  return json({ ok: true });
 });
 
 const getReply = authed("clip", async (req, me) => {
@@ -277,4 +304,5 @@ export const routes: Record<string, Handler> = {
   "POST /reply": sendReply,
   "GET /reply": getReply,
   "GET /replies": listReplies,
+  "POST /reaction": react,
 };

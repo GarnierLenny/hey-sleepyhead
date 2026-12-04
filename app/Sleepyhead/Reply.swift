@@ -54,6 +54,10 @@ struct ReplyView: View {
   /// The clip with the typing drawn on it, or `failed` when that couldn't be done (then the plain clip is sent).
   @State private var captioned: URL?
   @State private var captionFailed = false
+  /// The peak ("You're up.") has had its moment; the clip comes next.
+  @State private var seenPeak = false
+  /// The you're-up screen showed: one success tap.
+  @State private var peaked = false
   @Environment(\.dismiss) private var dismiss
 
   init(model: AppModel) {
@@ -83,8 +87,8 @@ struct ReplyView: View {
         }
         .environment(\.colorScheme, .light)
         .transition(.step)
-      } else if gate != nil, clip == nil {
-        upScreen.environment(\.colorScheme, .light).transition(.step)
+      } else if gate != nil, clip == nil || !seenPeak {
+        upScreen.transition(.step)
       } else {
         // Warm white in both themes: at full brightness this surround is the light for your face.
         cameraScreen.environment(\.colorScheme, .light).transition(.step)
@@ -93,7 +97,6 @@ struct ReplyView: View {
     .animation(.settle, value: sent)
     .animation(.settle, value: strokes)
     .animation(.settle, value: clip)
-    .sensoryFeedback(.success, trigger: sent) { _, new in new != nil }
     .task {
       await camera.prepare()
       // With a sentence to type or a dare, filming starts by itself. The screen says so in red.
@@ -146,33 +149,68 @@ struct ReplyView: View {
     }
   }
 
-  /// Typed, with no clip to show (camera off, or still being saved).
+  /// The app's biggest peak: the alarm is over, on the one mint screen, confetti falling once. Then your clip.
   private var upScreen: some View {
-    VStack(alignment: .leading, spacing: 0) {
+    let streak = Streak.count(model.replies.map(\.created) + [.now])
+    return VStack(spacing: 0) {
       Spacer()
-      CheckBadge().accessibilityHidden(true)
-      Display("You're up.").padding(.top, 22)
-      Lead("The alarm is over for good.").padding(.top, 10)
+      Text("☀️")
+        .font(.system(size: 88))
+        .frame(width: 160, height: 160)
+        .lipped(Circle(), fill: Palette.surface, lip: Palette.mintLip)
+        .pop()
+        .accessibilityHidden(true)
+      Text("You're up.").font(.display).padding(.top, Space.s8).accessibilityAddTraits(.isHeader).enter(1)
+      Text("The alarm is over for good.").font(.bodyText).padding(.top, Space.s2).enter(2)
+      if streak >= 2 {
+        HStack(spacing: Space.s1) {
+          Image(systemName: "flame.fill").foregroundStyle(Palette.yolk)
+          Text("\(streak) mornings in a row")
+        }
+        .font(.bodyStrong)
+        .foregroundStyle(Palette.ink)
+        .padding(.horizontal, Space.s4)
+        .frame(height: 40)
+        .background(Palette.surface, in: Capsule())
+        .padding(.top, Space.s6)
+        .enter(3)
+      }
       Spacer()
       if camera.phase == .recording {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s3) {
           ProgressView()
-          Text("Saving your clip…").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.secondary)
+          Text("Saving your clip…").font(.bodyStrong)
         }
         .frame(maxWidth: .infinity, minHeight: 56)
+      } else if clip != nil {
+        Button("See your clip") { seenPeak = true }.buttonStyle(LipButtonStyle())
       } else {
-        Button("Done") { close() }.buttonStyle(PillStyle())
+        Button("Done") { close() }.buttonStyle(LipButtonStyle())
       }
     }
-    .padding(.horizontal, 20)
-    .padding(.bottom, 16)
-    .background(Palette.warm)
+    .foregroundStyle(Palette.onMint)
+    .padding(.horizontal, Space.gutter)
+    .padding(.bottom, Space.s4)
+    .frame(maxWidth: .infinity)
+    .background {
+      ZStack {
+        Palette.mint
+        Confetti()
+      }
+      .ignoresSafeArea()
+    }
+    .onAppear { peaked = true }
+    .sensoryFeedback(.thump, trigger: peaked)
   }
 
   private var cameraScreen: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack {
-        CircleIcon(symbol: "xmark", label: "Close without sending", fill: .white) { close() }
+        Button { close() } label: {
+          Image(systemName: "xmark").font(.system(size: 20, weight: .bold)).foregroundStyle(Palette.inkMuted).frame(width: 44, height: 44)
+        }
+        .buttonStyle(Pressable())
+        .accessibilityLabel("Close without sending")
         Spacer()
         status
         Spacer()
@@ -186,12 +224,12 @@ struct ReplyView: View {
     .padding(.horizontal, 20)
     .padding(.top, 8)
     .padding(.bottom, 16)
-    .background(Palette.warm)
+    .background(Palette.surface)
   }
 
   private var title: String {
     switch camera.phase {
-    case .done: gate == nil ? "Send it to \(name)?" : "You're up."
+    case .done: "Send it to \(name)?"
     case .failed: "Can't film right now."
     default: "Say good morning to \(name)."
     }
@@ -212,7 +250,7 @@ struct ReplyView: View {
         .foregroundStyle(Palette.ink)
         .padding(.horizontal, 14)
         .frame(minHeight: 36)
-        .background(.white, in: Capsule())
+        .background(Palette.surfaceSunken, in: Capsule())
       }
     case .done:
       HStack(spacing: 8) {
@@ -232,7 +270,7 @@ struct ReplyView: View {
       LoopingClip(url: captioned ?? movie)
         .id(captioned ?? movie)
         .aspectRatio(9 / 16, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 26))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
       ZStack(alignment: .topLeading) {
@@ -261,7 +299,7 @@ struct ReplyView: View {
         } label: {
           Ball(size: 88, symbol: "video.fill", stop: filming)
         }
-        .buttonStyle(Pressable(scale: 0.93, bouncy: true))
+        .buttonStyle(Pressable())
         .accessibilityLabel(filming ? "Stop filming" : "Start filming your reply")
         Text(filming ? "Tap to stop. You'll see it before it's sent." : "Tap to film. Nothing records until you do.")
           .font(.subheadline.weight(.semibold))
@@ -284,25 +322,20 @@ struct ReplyView: View {
           .multilineTextAlignment(.center)
           .frame(maxWidth: .infinity)
         }
-        HStack(spacing: 10) {
-          Button {
-            problem = nil
-            // A typed sentence can't be retaken: the other way out is not sending it.
-            if gate == nil { camera.retake() } else { close() }
-          } label: {
-            Text(gate == nil ? "Retake" : "Don't send")
-              .font(.headline)
-              .foregroundStyle(Palette.ink)
-              .padding(.horizontal, 18)
-              .frame(minWidth: 104, minHeight: 56)
-              .background(.white, in: Capsule())
-          }
-          .buttonStyle(Pressable())
-          .disabled(sending)
-          Button(sending ? "Sending…" : problem == nil ? "Send to \(name)" : "Send again") { send(movie) }
-            .buttonStyle(PillStyle())
-            .disabled(sending || captioning)
+        Button {
+          send(movie)
+        } label: {
+          Label(sending ? "Sending…" : problem == nil ? "Send to \(name)" : "Send again", systemImage: "video.fill")
         }
+        .buttonStyle(LipButtonStyle(kind: .sunrise))
+        .disabled(sending || captioning)
+        Button(gate == nil ? "Retake" : "Don't send") {
+          problem = nil
+          // A typed sentence can't be retaken: the other way out is not sending it.
+          if gate == nil { camera.retake() } else { close() }
+        }
+        .buttonStyle(LipButtonStyle(kind: .ghost))
+        .disabled(sending)
       }
     case .failed(let message):
       VStack(spacing: 12) {
@@ -371,7 +404,7 @@ struct SentView: View {
             .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(PillStyle(prominent: false))
-        .sensoryFeedback(.success, trigger: saved)
+        .sensoryFeedback(.tick, trigger: saved)
         ShareLink(item: clip) { Label("Post", systemImage: "square.and.arrow.up") }
           .buttonStyle(PillStyle(prominent: false))
       }
@@ -421,7 +454,7 @@ struct ClipView: View {
               .frame(width: 44, height: 44)
               .background(.white.opacity(0.2), in: Circle())
           }
-          .buttonStyle(Pressable(scale: 0.92))
+          .buttonStyle(Pressable())
           .accessibilityLabel("Close")
           VStack(alignment: .leading, spacing: 1) {
             Text(mine ? "You, waking up to \(name)" : "\(name) is up ☀️").font(.system(size: 22, weight: .semibold, design: .rounded))
@@ -448,7 +481,7 @@ struct ClipView: View {
               .contentTransition(.symbolEffect(.replace))
               .frame(maxWidth: .infinity, minHeight: 48)
           }
-          .sensoryFeedback(.success, trigger: saved)
+          .sensoryFeedback(.tick, trigger: saved)
           ShareLink(item: url) {
             Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 48)
           }
@@ -479,7 +512,7 @@ struct GlassPill: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
       .background(.white.opacity(configuration.isPressed ? 0.3 : 0.2), in: Capsule())
-      .scaleEffect(configuration.isPressed ? 0.97 : 1)
+      .scaleEffect(configuration.isPressed ? Motion.shrink : 1)
       .animation(.press, value: configuration.isPressed)
   }
 }

@@ -39,7 +39,17 @@ export function ensureTables() {
     alter table alarms add column if not exists done_at timestamptz;
     alter table members add column if not exists schedule jsonb;
     alter table alarms add column if not exists dare boolean not null default false;
-    alter table members add column if not exists window_set boolean not null default true`)
+    alter table members add column if not exists window_set boolean not null default true;
+    alter table replies add column if not exists reaction text;
+    alter table pairs add column if not exists plus boolean not null default false;
+    -- Since 1.0.1 an alarm rings at one time, not a secret minute in a range: every window is its end minute.
+    alter table members alter column win_start set default 390;
+    update members set win_start = win_end where win_start <> win_end;
+    update members set schedule = (
+      select jsonb_agg(case when jsonb_typeof(d) = 'object' then jsonb_build_object('start', d->'end', 'end', d->'end') else d end order by i)
+      from jsonb_array_elements(schedule) with ordinality as t(d, i))
+    where schedule is not null
+      and exists (select 1 from jsonb_array_elements(schedule) d where jsonb_typeof(d) = 'object' and d->'start' <> d->'end')`)
     .catch((e) => { ready = null; throw e; }); // a failed create retries on the next call
   return ready;
 }

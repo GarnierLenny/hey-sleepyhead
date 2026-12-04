@@ -1,9 +1,8 @@
-import AVFoundation
 import SwiftUI
 
-// The two sides behind Home's two cards: when you wake up, and what wakes them up.
+// The two sides behind Home's sentence: your week (when you wake up), and theirs (who they are to you this week).
 
-// MARK: Your side: a range per day
+// MARK: Your side: a time per day
 
 struct DayEdit: Identifiable {
   let id: Int  // 0 for Monday
@@ -12,10 +11,10 @@ struct DayEdit: Identifiable {
 struct YouView: View {
   let model: AppModel
   @State private var editing: DayEdit?
-  /// The range a day had before it was switched off, to bring it back.
+  /// The time a day had before it was switched off, to bring it back.
   @State private var remembered: [Window?] = Array(repeating: nil, count: 7)
 
-  static let fallback = Window(start: 360, end: 390)
+  static let fallback = Window(start: 390, end: 390)
   private var days: [Window?] { model.state?.me.days ?? Array(repeating: Self.fallback, count: 7) }
   private var zone: TimeZone { model.state?.me.timeZone ?? .current }
   private var partner: String { model.state?.partner?.name ?? "They" }
@@ -23,58 +22,54 @@ struct YouView: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
-        Display("Wake me between…", size: 30)
-        Lead("\(partner) picks the exact minute. You never know which.").padding(.top, 6)
-        VStack(spacing: 0) {
-          ForEach(0..<7, id: \.self) { i in
-            row(i)
-            if i < 6 { Divider().overlay(Palette.border) }
-          }
+        Text("Wake me at…").font(.display).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+        Lead("You pick when. \(partner) picks how.").padding(.top, Space.s2)
+        VStack(spacing: Space.s2) {
+          ForEach(0..<7, id: \.self) { row($0) }
         }
-        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Palette.border))
-        .padding(.top, 16)
+        .padding(.top, Space.s6)
         Text("On a day that's off, nothing rings, not even your backup.")
-          .font(.footnote)
-          .foregroundStyle(Palette.secondary)
-          .padding(.top, 12)
-          .padding(.horizontal, 4)
+          .font(.detail)
+          .foregroundStyle(Palette.inkMuted)
+          .padding(.top, Space.s4)
       }
-      .padding(.horizontal, 20)
-      .padding(.top, 8)
-      .padding(.bottom, 24)
+      .padding(.horizontal, Space.gutter)
+      .padding(.top, Space.s2)
+      .padding(.bottom, Space.s6)
     }
-    .background(Palette.ground)
-    .navigationTitle("Your mornings")
+    .background(Palette.surface)
     .navigationBarTitleDisplayMode(.inline)
-    .sheet(item: $editing) { edit in
-      DaySheet(model: model, day: edit.id)
-        .presentationDetents([.fraction(0.78), .large])
-    }
+    .sheet(item: $editing) { edit in DaySheet(model: model, day: edit.id) }
   }
 
   private func row(_ i: Int) -> some View {
-    HStack(spacing: 12) {
+    HStack(spacing: Space.s4) {
       Button {
         editing = DayEdit(id: i)
       } label: {
-        VStack(alignment: .leading, spacing: 2) {
-          Text(Clock.dayNames[i]).font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary)
+        HStack {
+          Text(Clock.dayNames[i]).font(.bodyStrong).foregroundStyle(Palette.ink)
+          Spacer()
           if let window = days[i] {
-            RangeText(window: window, zone: zone, size: 26)
+            Text(Clock.time(minute: window.end, in: zone)).font(.titleText).monospacedDigit().foregroundStyle(Palette.ink)
           } else {
-            Text("Off").font(.system(size: 26, weight: .semibold, design: .rounded)).foregroundStyle(Palette.secondary.opacity(0.45))
+            Text("Off").font(.bodyText).foregroundStyle(Palette.inkFaint)
           }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
       }
-      .buttonStyle(Pressable(scale: 0.98))
-      .accessibilityHint("Change \(Clock.dayNames[i])'s range")
+      .buttonStyle(.plain)
+      .accessibilityHint("Change \(Clock.dayNames[i])'s time")
       Toggle("Ring on \(Clock.dayNames[i])", isOn: Binding(get: { days[i] != nil }, set: { switchDay(i, on: $0) }))
-        .labelsHidden()
-        .tint(Palette.violet)
+        .toggleStyle(LipToggleStyle())
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 10)
+    .padding(.leading, Space.s4)
+    .padding(.trailing, Space.s3)
+    .frame(minHeight: 56)
+    .lipped(
+      RoundedRectangle(cornerRadius: Radius.md, style: .continuous), fill: Palette.surface, stroke: Palette.lineControl,
+      lip: Palette.lineControl)
   }
 
   private func switchDay(_ i: Int, on: Bool) {
@@ -89,281 +84,194 @@ struct YouView: View {
   }
 }
 
-/// One day's range: from, to, and which other days get the same.
+/// One day's wake-up time, and the other days that get the same. The days already on that time start picked.
 struct DaySheet: View {
   let model: AppModel
   let day: Int
-  @State private var from: Date
-  @State private var to: Date
-  @State private var editingTo = false
-  @State private var scope = Scope.day
+  @State private var time: Date
+  @State private var same: Set<Int>
   @Environment(\.dismiss) private var dismiss
 
-  enum Scope { case day, weekdays, everyDay }
+  static let letters = ["M", "T", "W", "T", "F", "S", "S"]
 
   init(model: AppModel, day: Int) {
     self.model = model
     self.day = day
-    let window = model.state?.me.days[day] ?? model.state?.me.days.compactMap { $0 }.first ?? YouView.fallback
-    _from = State(initialValue: Clock.date(forMinute: window.start))
-    _to = State(initialValue: Clock.date(forMinute: window.end))
+    let days = model.state?.me.days ?? Array(repeating: YouView.fallback, count: 7)
+    let window = days[day] ?? days.compactMap { $0 }.first ?? YouView.fallback
+    _time = State(initialValue: Clock.date(forMinute: window.end))
+    _same = State(initialValue: Set((0..<7).filter { $0 == day || (days[day] != nil && days[$0] == days[day]) }))
   }
-
-  private var minutes: Int { Clock.minute(of: to) - Clock.minute(of: from) }
-  /// Past an hour, a secret minute starts costing sleep: a regular wake time is what the body clock runs on.
-  private var valid: Bool { (15...60).contains(minutes) }
-  private var partner: String { model.state?.partner?.name ?? "They" }
 
   var body: some View {
-    NavigationStack {
-      VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: 10) {
-          field("From", from, selected: !editingTo) { editingTo = false }
-          field("To", to, selected: editingTo) { editingTo = true }
+    VStack(alignment: .leading, spacing: 0) {
+      ZStack {
+        Text(Clock.dayNames[day]).font(.titleText).foregroundStyle(Palette.ink)
+        HStack {
+          Button("Cancel") { dismiss() }.buttonStyle(QuietStyle()).foregroundStyle(Palette.inkMuted)
+          Spacer()
         }
-        DatePicker(editingTo ? "To" : "From", selection: editingTo ? $to : $from, displayedComponents: .hourAndMinute)
-          .datePickerStyle(.wheel)
-          .labelsHidden()
-          .frame(maxWidth: .infinity)
-          .frame(height: 170)
-          .clipped()
-        Text(
-          valid
-            ? "\(Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .wide))). \(partner) picks the minute inside it."
-            : "A range lasts 15 minutes to 1 hour, on the same day."
-        )
-        .font(.subheadline)
-        .foregroundStyle(valid ? Palette.secondary : Palette.liveText)
+      }
+      .padding(.top, Space.s5)
+      DatePicker("Wake-up time", selection: $time, displayedComponents: .hourAndMinute)
+        .datePickerStyle(.wheel)
+        .labelsHidden()
         .frame(maxWidth: .infinity)
-        .multilineTextAlignment(.center)
-        .contentTransition(.opacity)
-        .animation(.settle, value: valid)
-
-        Overline("Same on").padding(.top, 20)
-        HStack(spacing: 8) {
-          chip("Only \(Clock.dayNames[day])", .day)
-          chip("Weekdays", .weekdays)
-          chip("Every day", .everyDay)
+        .padding(.top, Space.s2)
+      Eyebrow("Same time on").padding(.top, Space.s6)
+      HStack(spacing: 0) {
+        ForEach(0..<7, id: \.self) { i in
+          if i > 0 { Spacer(minLength: 0) }
+          dayButton(i)
         }
-        .padding(.top, 8)
-        Spacer(minLength: 0)
       }
-      .padding(.horizontal, 20)
-      .padding(.top, 8)
-      .background(Palette.ground)
-      .navigationTitle(Clock.dayNames[day])
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-        ToolbarItem(placement: .confirmationAction) { Button("Done") { save() }.fontWeight(.bold).disabled(!valid) }
-      }
-      .sensoryFeedback(.selection, trigger: Clock.minute(of: editingTo ? to : from))
+      .padding(.top, Space.s3)
+      Spacer(minLength: Space.s6)
+      Button("Save") { save() }.buttonStyle(LipButtonStyle())
     }
+    .padding(.horizontal, Space.gutter)
+    .padding(.bottom, Space.s3)
+    .background(Palette.surface)
+    .presentationDetents([.height(560)])
+    .presentationDragIndicator(.visible)
+    .sensoryFeedback(.tick, trigger: Clock.minute(of: time))
   }
 
-  private func field(_ title: String, _ date: Date, selected: Bool, pick: @escaping () -> Void) -> some View {
-    Button(action: pick) {
-      VStack(alignment: .leading, spacing: 2) {
-        Overline(title)
-        Text(Clock.time(date)).font(.system(size: 34, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(Palette.ink)
-      }
-      .padding(.horizontal, 14)
-      .padding(.vertical, 10)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(selected ? Palette.lavender : Palette.ground, in: RoundedRectangle(cornerRadius: 18))
-      .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(selected ? Palette.violet : Palette.border, lineWidth: selected ? 2 : 1))
-      .animation(.press, value: selected)
+  private func dayButton(_ i: Int) -> some View {
+    let current = i == day
+    let on = same.contains(i)
+    return Button {
+      if !current { same.formSymmetricDifference([i]) }
+    } label: {
+      Text(Self.letters[i])
+        .font(.bodyStrong)
+        .fontWeight(.heavy)
+        .foregroundStyle(current ? Palette.onViolet : on ? Palette.violetText : Palette.ink)
+        .frame(width: 44, height: 44)
+        .lipped(
+          Circle(), fill: current ? Palette.violet : on ? Palette.violetSoft : Palette.surface,
+          stroke: on ? Palette.violet : Palette.lineControl, lip: on ? Palette.violetLip : Palette.lineControl)
     }
-    .buttonStyle(Pressable(scale: 0.98))
-    .accessibilityAddTraits(selected ? .isSelected : [])
-  }
-
-  private func chip(_ title: String, _ value: Scope) -> some View {
-    Button(title) { scope = value }
-      .buttonStyle(ChipStyle(selected: scope == value))
+    .buttonStyle(.plain)
+    .sensoryFeedback(.tick, trigger: on)
+    .accessibilityLabel(Clock.dayNames[i])
+    .accessibilityAddTraits(on ? .isSelected : [])
   }
 
   private func save() {
     var days = model.state?.me.days ?? Array(repeating: YouView.fallback, count: 7)
-    let window = Window(start: Clock.minute(of: from), end: Clock.minute(of: to))
-    let targets: [Int] =
-      switch scope {
-      case .day: [day]
-      case .weekdays: Array(0...4)
-      case .everyDay: Array(0...6)
-      }
-    for i in targets { days[i] = window }
+    let minute = Clock.minute(of: time)
+    for i in same { days[i] = Window(start: minute, end: minute) }
     Task { await model.setSchedule(days) }
     dismiss()
   }
 }
 
-/// A choice among a few: violet when picked.
-struct ChipStyle: ButtonStyle {
-  var selected = false
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .font(.subheadline.weight(.semibold))
-      .lineLimit(1)
-      .padding(.horizontal, 12)
-      .frame(minHeight: 36)
-      .foregroundStyle(selected ? Palette.onViolet : Palette.ink)
-      .background(selected ? Palette.violet : Palette.ground, in: Capsule())
-      .overlay(Capsule().strokeBorder(selected ? .clear : Palette.border))
-      .scaleEffect(configuration.isPressed ? 0.96 : 1)
-      .animation(.press, value: configuration.isPressed)
-      .animation(.press, value: selected)
-  }
-}
-
-// MARK: Their side: their next morning, and your saved alarms
+// MARK: Their side: who they are to you this week
 
 struct SamView: View {
   let model: AppModel
   let partner: Person
-  @State private var recording: RecordRequest?
-  @State private var saved = SavedAlarms.shared
-  @State private var player: AVAudioPlayer?
-  @State private var playing: UUID?
+  let open: (ReplyRef) -> Void
 
   private var name: String { partner.name }
-  private var sent: AlarmRef? { model.state?.sent.flatMap { $0.fireAt > .now ? $0 : nil } }
+  private var theirs: [ReplyRef] { model.replies.filter { !$0.mine } }
 
   var body: some View {
-    List {
-      Section {
-        nextCard
-        Button {
-          recording = RecordRequest()
-        } label: {
-          Label("Record a new one", systemImage: "mic.fill")
-        }
-        .buttonStyle(PillStyle())
-        .disabled(partner.nextMorning == nil)
-      }
-      .listRowSeparator(.hidden)
-      .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 20))
-      .listRowBackground(Palette.ground)
-
-      Section {
-        if saved.all.isEmpty {
-          Text("Every alarm you send is kept here, so you can send it again on a night you don't have time.")
-            .font(.subheadline)
-            .foregroundStyle(Palette.secondary)
-            .listRowSeparator(.hidden)
-        } else {
-          ForEach(saved.all) { row($0) }
-            .onDelete { offsets in offsets.map { saved.all[$0] }.forEach(saved.delete) }
-        }
-      } header: {
-        HStack {
-          Overline("Saved on this phone")
-          Spacer()
-          if !saved.all.isEmpty { Text("Swipe to delete").font(.caption).foregroundStyle(Palette.secondary.opacity(0.7)) }
-        }
-      }
-      .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
-      .listRowBackground(Palette.ground)
-    }
-    .listStyle(.plain)
-    .scrollContentBackground(.hidden)
-    .background(Palette.ground)
-    .navigationTitle("\(name)'s mornings")
-    .navigationBarTitleDisplayMode(.inline)
-    .sheet(item: $recording) { request in
-      RecordSheet(model: model, partner: partner, saved: request.saved, startMinute: request.minute, focusSay: request.focusSay)
-    }
-    .onDisappear { player?.stop() }
-  }
-
-  @ViewBuilder private var nextCard: some View {
-    if let morning = partner.nextMorning {
-      let zone = partner.timeZone
+    ScrollView {
       VStack(alignment: .leading, spacing: 0) {
-        HStack {
-          Overline("Next · \(morning.name)" + (Clock.sameClock(as: zone) ? "" : ", their time"))
-          Spacer()
-          if sent != nil { Tag(text: "Set", symbol: "checkmark", onTint: true) } else { Tag(text: "Not set", muted: true, onTint: true) }
+        HStack(spacing: Space.s4) {
+          Avatar(name: name, image: model.replyThumbnail, size: 80)
+          VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(.display).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+            Text(upAt).font(.bodyText).foregroundStyle(Palette.inkMuted)
+          }
         }
-        RangeText(window: morning.window, zone: zone, size: 46).padding(.top, 10)
-        if !Clock.sameClock(as: zone) {
-          Text("\(Clock.time(morning.start)) to \(Clock.time(morning.end)) for you").font(.subheadline).foregroundStyle(Palette.secondary).padding(.top, 6)
+        HStack(spacing: Space.s2) {
+          stat("\(theirs.count)", "Mornings")
+          stat("\(theirs.filter { $0.dare == true }.count)", "Dares done")
+          stat("🔥\(Streak.count(theirs.map(\.created)))", "In a row")
         }
-        DayDots(days: partner.days).padding(.top, 12)
-        if let sent {
-          VStack(alignment: .leading, spacing: 3) {
-            let what = model.sentSound.map { model.sentVoice == nil ? "\($0.emoji) \($0.name)" : "your voice over \($0.name)" } ?? "your voice"
-            Text("Rings at \(Clock.time(sent.fireAt, in: zone)) with \(what)").font(.subheadline.weight(.bold)).foregroundStyle(Palette.violetText)
-            if let say = sent.say, !say.isEmpty {
-              Text(sent.dare == true ? "Dare: “\(say)”" : "Type it: “\(say)”").font(.footnote).foregroundStyle(Palette.secondary)
+        .padding(.top, Space.s6)
+        Eyebrow("Their week").padding(.top, Space.s8)
+        HStack(spacing: 6) {
+          ForEach(0..<7, id: \.self) { weekDay($0) }
+        }
+        .padding(.top, Space.s3)
+        if !theirs.isEmpty {
+          HStack(alignment: .firstTextBaseline) {
+            Eyebrow("Their mornings")
+            Spacer()
+            NavigationLink("See all", value: HomeView.Side.mornings).buttonStyle(QuietStyle())
+          }
+          .padding(.top, Space.s8)
+          LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.s2), count: 3), spacing: Space.s2) {
+            ForEach(theirs.prefix(9)) { reply in
+              Button {
+                open(reply)
+              } label: {
+                Color.clear
+                  .frame(height: 140)
+                  .background {
+                    if let image = model.thumbnails[reply.id] {
+                      Image(uiImage: image).resizable().scaledToFill()
+                    } else {
+                      CameraStandIn.room
+                    }
+                  }
+                  .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                  .task(id: reply.id) { _ = await model.thumbnail(for: reply) }
+              }
+              .buttonStyle(Pressable())
+              .accessibilityLabel("\(name)'s morning, \(reply.created.formatted(date: .complete, time: .shortened))")
             }
           }
-          .padding(12)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .background(Palette.ground, in: RoundedRectangle(cornerRadius: 16))
-          .padding(.top, 12)
+          .padding(.top, Space.s3)
         }
       }
-      .card(Palette.lavender, border: .clear)
-    } else {
-      Text("\(name) has every day off for now.")
-        .font(.headline)
-        .foregroundStyle(Palette.ink)
-        .card(Palette.lavender, border: .clear)
+      .padding(.horizontal, Space.gutter)
+      .padding(.top, Space.s2)
+      .padding(.bottom, Space.s6)
     }
+    .background(Palette.surface)
+    .navigationBarTitleDisplayMode(.inline)
   }
 
-  private func row(_ alarm: SavedAlarm) -> some View {
-    HStack(spacing: 12) {
-      Button {
-        play(alarm)
-      } label: {
-        Image(systemName: playing == alarm.id ? "stop.fill" : "play.fill")
-          .font(.subheadline)
-          .foregroundStyle(Palette.violetText)
-          .frame(width: 44, height: 44)
-          .background(Palette.lavender, in: Circle())
-          .contentTransition(.symbolEffect(.replace))
-      }
-      .buttonStyle(Pressable(scale: 0.92))
-      .accessibilityLabel(playing == alarm.id ? "Stop" : "Listen")
-      VStack(alignment: .leading, spacing: 3) {
-        HStack(spacing: 8) {
-          Text(alarm.created.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))).font(.subheadline.weight(.bold)).foregroundStyle(Palette.ink)
-          Text(Duration.seconds(alarm.duration.rounded()).formatted(.time(pattern: .minuteSecond))).font(.footnote).monospacedDigit().foregroundStyle(Palette.secondary)
-        }
-        Text(alarm.say.isEmpty ? "No mission" : alarm.dare == true ? "Dare: “\(alarm.say)”" : "“\(alarm.say)”")
-          .font(.footnote)
-          .foregroundStyle(alarm.say.isEmpty ? Palette.secondary.opacity(0.7) : Palette.secondary)
-          .lineLimit(1)
-      }
-      Spacer(minLength: 0)
-      Button("Use") {
-        player?.stop()
-        playing = nil
-        recording = RecordRequest(saved: alarm)
-      }
-      .buttonStyle(SmallPillStyle())
-      .disabled(partner.nextMorning == nil)
-    }
-    .buttonStyle(.borderless)  // two buttons in one list row: each keeps its own tap
+  private var upAt: String {
+    guard let next = partner.nextMorning else { return "Every day off for now" }
+    let day = next.name == "Today" || next.name == "Tomorrow" ? next.name.lowercased() : "on \(next.name)"
+    return "Up at \(Clock.time(next.end, in: partner.timeZone)) \(day)"
   }
 
-  private func play(_ alarm: SavedAlarm) {
-    if playing == alarm.id {
-      player?.stop()
-      playing = nil
-      return
+  private func stat(_ value: String, _ label: String) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(value).font(.titleText).monospacedDigit().foregroundStyle(Palette.ink)
+      Text(label).font(.detail).foregroundStyle(Palette.inkMuted)
     }
-    try? AVAudioSession.sharedInstance().setCategory(.playback)
-    try? AVAudioSession.sharedInstance().setActive(true)
-    player = try? AVAudioPlayer(contentsOf: saved.url(of: alarm))
-    player?.play()
-    playing = alarm.id
-    let length = alarm.duration
-    Task {
-      try? await Task.sleep(for: .seconds(length + 0.3))
-      if playing == alarm.id { playing = nil }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(Space.s4)
+    .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(Palette.line, lineWidth: 2))
+    .accessibilityElement(children: .combine)
+  }
+
+  /// One day of their week; their next morning in violet.
+  private func weekDay(_ i: Int) -> some View {
+    let next = partner.nextMorning?.weekday == i
+    let window = partner.days[i]
+    return VStack(spacing: 2) {
+      Text(DaySheet.letters[i]).foregroundStyle(next ? Palette.violetText : Palette.inkMuted)
+      Text(window.map { Clock.time(minute: $0.end, in: partner.timeZone) } ?? "off")
+        .foregroundStyle(window == nil ? Palette.inkFaint : Palette.ink)
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
     }
+    .font(.system(size: 15, weight: .heavy, design: .rounded))
+    .frame(maxWidth: .infinity)
+    .padding(.vertical, Space.s2)
+    .background(next ? Palette.violetSoft : Palette.surface, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous).strokeBorder(next ? Palette.violet : Palette.line, lineWidth: 2))
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel("\(Clock.dayNames[i]): \(window.map { Clock.time(minute: $0.end, in: partner.timeZone) } ?? "off")")
   }
 }
