@@ -15,3 +15,34 @@ export function cleanSay(s: string) {
   }
   return kept.join("").trim() || null;
 }
+
+/** One emoji (a flag, a family or a skin tone counts as one), else null. */
+export function cleanFace(f: unknown): string | null {
+  if (typeof f !== "string" || f.length > 32) return null;
+  const parts = [...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(f.trim())];
+  return parts.length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(parts[0].segment) ? parts[0].segment : null;
+}
+
+/** The keystrokes of a typed morning, sent with its clip so the app can replay the typing over it: at most 300,
+ *  each at 0 to 60 seconds into the clip, its text 240 characters at most. A dare sends none (an empty list).
+ *  Anything else is null, and the morning shows without them. */
+export function cleanStrokes(raw: unknown): { at: number; text: string }[] | null {
+  if (!Array.isArray(raw) || raw.length > 300) return null;
+  const out: { at: number; text: string }[] = [];
+  for (const s of raw) {
+    const at = (s as { at?: unknown })?.at, text = (s as { text?: unknown })?.text;
+    if (typeof at !== "number" || !Number.isFinite(at) || at < 0 || at > 60 || typeof text !== "string" || text.length > 240) return null;
+    out.push({ at: Math.round(at * 100) / 100, text });
+  }
+  return out;
+}
+
+/** The x-strokes header: base64 of the keystrokes' JSON. Missing or broken: null. */
+export function strokesHeader(h: string | null) {
+  if (!h || h.length > 14_000) return null;
+  try {
+    return cleanStrokes(JSON.parse(Buffer.from(h, "base64").toString("utf8")));
+  } catch {
+    return null;
+  }
+}

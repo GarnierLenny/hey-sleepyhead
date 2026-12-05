@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { auth, ensureTables, json, partnerOf, sql, type Member, type Window } from "./db.ts";
 import { push } from "./apns.ts";
 import { privacy, support } from "./pages.ts";
-import { cleanSay } from "./say.ts";
+import { cleanFace, cleanSay, strokesHeader } from "./say.ts";
 
 // The whole API. Every route but POST /pair needs `Authorization: Bearer <token>`.
 //   POST /pair {name, tz, code?, windowSet?}
@@ -12,8 +12,11 @@ import { cleanSay } from "./say.ts";
 //                                   DEMO42 is for Apple's reviewers: "Sam" has already set your alarm 2 minutes out.
 //   GET /me                         everything the app shows, including the next alarm set for me (the phone needs
 //                                   its time to schedule it; the app keeps it a surprise).
-//   PUT /me {name?, tz?, schedule?, winStart?, winEnd?, pushToken?, pushEnv?}
+//   PUT /me {name?, tz?, schedule?, winStart?, winEnd?, pushToken?, pushEnv?, face?}
 //                                   schedule: Monday to Sunday, each {start, end} in minutes or null for a day off.
+//                                   face: one emoji, or null for your initial (a photo goes through POST /face).
+//   POST /face                      body: your photo (.jpg, square, small). Your face is that photo from now on.
+//   GET /face?of=me|partner         that face's photo, when it is one.
 //                                   winStart/winEnd (older apps) set the same window on every day.
 //   DELETE /me                      unpair and erase both people and everything they sent (Apple requires it).
 //   POST /demo                      demo pairs only: Sam's alarm, again, 2 minutes from now (the app calls it once
@@ -25,18 +28,20 @@ import { cleanSay } from "./say.ts";
 //                                   do on camera, filmed, before it stops coming back.
 //   POST /done?alarmId=             I typed the sentence (or did the dare) of that alarm: tells whoever set it.
 //   GET /alarm?id=                  the voice, for the two of them.
-//   POST /reply?alarmId=            body: the reply clip (.mp4). Goes to whoever recorded that alarm.
+//   POST /reply?alarmId=            body: the reply clip (.mp4), header x-strokes: base64 JSON of the keystrokes
+//                                   ([{at, text}], [] for a dare). Goes to whoever recorded that alarm.
 //   GET /reply?id=                  the clip, for the two of them.
 //   POST /reaction?replyId=&emoji=  my reaction to a reply sent to me (one emoji, or empty to take it back): tells them.
-//   GET /replies                    our mornings: replies sent both ways, newest first (60 at most), each with when its
-//                                   alarm rang and fromMe (my own face) or not (theirs).
+//   GET /replies?before=<ISO>       our mornings: replies sent both ways, newest first, 60 at a time (before: the oldest
+//                                   one the phone has, for the 60 after it), each with when its alarm rang, fromMe
+//                                   (my own face) or not (theirs), and the sentence typed or the dare done (say).
 
 type Handler = (req: Request) => Promise<Response>;
 
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // no I or O, they read as 1 and 0
 const DEMO = "DEMO42";
 const DEMO_SAY = "I'm up, I promise";
-const MAX_AUDIO = 1_500_000, MAX_VIDEO = 10_000_000;
+const MAX_AUDIO = 1_500_000, MAX_VIDEO = 10_000_000, MAX_PHOTO = 400_000;
 const demoVoice = readFileSync(new URL("./demo.caf", import.meta.url)); // Sam's voice: macOS `say`, Samantha
 
 const cleanName = (n: unknown) =>
@@ -124,7 +129,9 @@ async function pair(req: Request) {
 }
 
 const window = (m: Member) => ({ start: m.win_start, end: m.win_end });
-const person = (m: Member) => ({ name: m.name, tz: m.tz, window: window(m), schedule: scheduleOf(m), windowSet: m.window_set });
+const person = (m: Member) => ({
+  name: m.name, tz: m.tz, window: window(m), schedule: scheduleOf(m), windowSet: m.window_set, face: m.face,
+});
 
 const getMe = authed("me", async (_req, me) => {
   const partner = await partnerOf(me);
@@ -168,12 +175,16 @@ const putMe = authed("update", async (req, me) => {
   const tz = validTz(b.tz) ? b.tz : me.tz;
   const pushToken = typeof b.pushToken === "string" && /^[0-9a-f]{64,200}$/i.test(b.pushToken) ? b.pushToken : me.push_token;
   const pushEnv = b.pushEnv === "sandbox" || b.pushEnv === "production" ? b.pushEnv : me.push_env;
+  // An emoji face replaces a photo; null goes back to the initial.
+  const face = b.face === undefined ? me.face : b.face === null ? null : cleanFace(b.face);
+  if (b.face != null && face === null) return json({ code: "bad_face" }, 400);
   // Any window sent counts as picked.
   const picked = b.schedule !== undefined || b.winStart !== undefined || b.winEnd !== undefined;
   await sql`update members set name = ${name}, tz = ${tz}, win_start = ${start}, win_end = ${end},
     schedule = ${schedule === null ? null : sql.json(schedule)}, push_token = ${pushToken}, push_env = ${pushEnv},
-    window_set = ${me.window_set || picked}
+    window_set = ${me.window_set || picked}, face = ${face}
     where id = ${me.id}`;
+  if (face !== me.face && !face?.startsWith("photo:")) await sql`delete from faces where member_id = ${me.id}`;
   if (b.plus === true) await sql`update pairs set plus = true where id = ${me.pair_id}`;
   // Nobody to wake on an all-off week: the one who only records doesn't make the other wait.
   const wakes = schedule ? schedule.some((d) => d !== null) : start !== null;
@@ -183,6 +194,23 @@ const putMe = authed("update", async (req, me) => {
     if (partner) await push(partner.push_token, partner.push_env, `${name} picked a wake-up time. Record their alarm 🤫`, { kind: "window" });
   }
   return json({ ok: true });
+});
+
+const sendFace = authed("face", async (req, me) => {
+  const photo = Buffer.from(await req.arrayBuffer());
+  // A JPEG, from the app's own square crop.
+  if (photo.length < 500 || photo.length > MAX_PHOTO || photo[0] !== 0xff || photo[1] !== 0xd8) return json({ code: "bad_request" }, 400);
+  const face = `photo:${randomUUID().slice(0, 8)}`; // a new version: phones fetch it again
+  await sql`insert into faces (member_id, photo) values (${me.id}, ${photo}) on conflict (member_id) do update set photo = excluded.photo`;
+  await sql`update members set face = ${face} where id = ${me.id}`;
+  return json({ face });
+});
+
+const getFace = authed("face", async (req, me) => {
+  const who = param(req, "of") === "partner" ? await partnerOf(me) : me;
+  const [f] = who ? await sql`select photo from faces where member_id = ${who.id}` : [];
+  if (!f) return json({ code: "not_found" }, 404);
+  return new Response(f.photo, { headers: { "content-type": "image/jpeg" } });
 });
 
 const deleteMe = authed("delete", async (_req, me) => {
@@ -247,18 +275,22 @@ const sendReply = authed("reply", async (req, me) => {
   const [a] = await sql`select from_member from alarms where id = ${alarmId} and to_member = ${me.id}`;
   if (!a) return json({ code: "not_found" }, 404);
   const id = randomUUID();
-  await sql`insert into replies (id, pair_id, alarm_id, from_member, to_member, video)
-    values (${id}, ${me.pair_id}, ${alarmId}, ${me.id}, ${a.from_member}, ${video})`;
+  // Since 1.1 the words aren't drawn into the clip: the app replays the typing from these. Older apps send none.
+  const strokes = strokesHeader(req.headers.get("x-strokes"));
+  await sql`insert into replies (id, pair_id, alarm_id, from_member, to_member, video, strokes)
+    values (${id}, ${me.pair_id}, ${alarmId}, ${me.id}, ${a.from_member}, ${video}, ${strokes === null ? null : sql.json(strokes)})`;
   const [to] = await sql`select push_token, push_env from members where id = ${a.from_member}`;
   await push(to?.push_token ?? null, to?.push_env ?? null, `${me.name} is up. Watch their reply`, { kind: "reply", id });
   return json({ id });
 });
 
-const listReplies = authed("replies", async (_req, me) => {
+const listReplies = authed("replies", async (req, me) => {
+  const before = new Date(param(req, "before"));
+  const older = isNaN(+before) ? sql`` : sql`and r.created < ${before}`;
   const replies = await sql`select r.id, r.alarm_id as "alarmId", r.created, a.fire_at as "fireAt",
-      r.from_member = ${me.id} as "fromMe", r.reaction, coalesce(a.dare, false) as dare
+      r.from_member = ${me.id} as "fromMe", r.reaction, coalesce(a.dare, false) as dare, a.say, r.strokes
     from replies r left join alarms a on a.id = r.alarm_id
-    where r.to_member = ${me.id} or r.from_member = ${me.id} order by r.created desc limit 60`;
+    where (r.to_member = ${me.id} or r.from_member = ${me.id}) ${older} order by r.created desc limit 60`;
   return json({ replies });
 });
 
@@ -297,6 +329,8 @@ export const routes: Record<string, Handler> = {
   "GET /me": getMe,
   "PUT /me": putMe,
   "DELETE /me": deleteMe,
+  "POST /face": sendFace,
+  "GET /face": getFace,
   "POST /alarm": sendAlarm,
   "GET /alarm": getAlarm,
   "POST /done": done,

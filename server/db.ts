@@ -19,6 +19,8 @@ export type Member = {
   /** They picked a wake-up time. False only for people who joined from 1.0.2 on and haven't yet: nothing can be
    *  set for them until they do. */
   window_set: boolean;
+  /** Their face: an emoji, "photo:<version>" (the picture is in `faces`), or null for their initial. */
+  face: string | null;
 };
 
 let ready: Promise<unknown> | null = null;
@@ -41,7 +43,10 @@ export function ensureTables() {
     alter table alarms add column if not exists dare boolean not null default false;
     alter table members add column if not exists window_set boolean not null default true;
     alter table replies add column if not exists reaction text;
+    alter table replies add column if not exists strokes jsonb;
     alter table pairs add column if not exists plus boolean not null default false;
+    alter table members add column if not exists face text;
+    create table if not exists faces (member_id text primary key references members(id) on delete cascade, photo bytea not null);
     -- Since 1.0.1 an alarm rings at one time, not a secret minute in a range: every window is its end minute.
     alter table members alter column win_start set default 390;
     update members set win_start = win_end where win_start <> win_end;
