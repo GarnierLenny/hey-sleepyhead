@@ -38,6 +38,12 @@ import { cleanFace, cleanSay, strokesHeader } from "./say.ts";
 
 type Handler = (req: Request) => Promise<Response>;
 
+// The reviewer's wake-up time is the demo alarm's minute, every day: Home's "Sam wakes you at" matches its countdown.
+const demoSchedule = (tz: string, at: Date) => {
+  const minute = minuteIn(tz, at);
+  return Array(7).fill({ start: minute, end: minute });
+};
+
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // no I or O, they read as 1 and 0
 const DEMO = "DEMO42";
 const DEMO_SAY = "I'm up, I promise";
@@ -95,10 +101,14 @@ async function pair(req: Request) {
     if (code === DEMO) {
       const pairId = randomUUID(), sam = randomUUID();
       await sql`insert into pairs (id, code, demo) values (${pairId}, ${"D" + randomUUID().slice(0, 8)}, true)`;
-      await sql`insert into members (id, pair_id, token, name, tz) values (${sam}, ${pairId}, ${randomUUID()}, 'Sam', 'Europe/Paris')`;
-      await sql`insert into members (id, pair_id, token, name, tz) values (${me.id}, ${pairId}, ${me.token}, ${name}, ${tz})`;
+      // Sam only records: every day off, so the reviewer's Home is their own alarm counting down, not Sam's to record.
+      await sql`insert into members (id, pair_id, token, name, tz, schedule)
+        values (${sam}, ${pairId}, ${randomUUID()}, 'Sam', 'Europe/Paris', ${sql.json([null, null, null, null, null, null, null])})`;
+      const fireAt = new Date(Date.now() + 2 * 60_000);
+      await sql`insert into members (id, pair_id, token, name, tz, schedule)
+        values (${me.id}, ${pairId}, ${me.token}, ${name}, ${tz}, ${sql.json(demoSchedule(tz, fireAt))})`;
       await sql`insert into alarms (id, pair_id, from_member, to_member, fire_at, say)
-        values (${randomUUID()}, ${pairId}, ${sam}, ${me.id}, now() + interval '2 minutes', ${DEMO_SAY})`; // no audio: Sam's sample
+        values (${randomUUID()}, ${pairId}, ${sam}, ${me.id}, ${fireAt}, ${DEMO_SAY})`; // no audio: Sam's sample
       return json({ memberId: me.id, token: me.token, code: DEMO });
     }
 
@@ -263,9 +273,11 @@ const demo = authed("demo", async (_req, me) => {
   const [p] = await sql`select demo from pairs where id = ${me.pair_id}`;
   const sam = await partnerOf(me);
   if (!p?.demo || !sam) return json({ code: "not_demo" }, 409);
+  const fireAt = new Date(Date.now() + 2 * 60_000);
   await sql`delete from alarms where to_member = ${me.id} and fire_at > now() - interval '30 minutes'`;
+  await sql`update members set schedule = ${sql.json(demoSchedule(me.tz, fireAt))} where id = ${me.id}`;
   await sql`insert into alarms (id, pair_id, from_member, to_member, fire_at, say)
-    values (${randomUUID()}, ${me.pair_id}, ${sam.id}, ${me.id}, now() + interval '2 minutes', ${DEMO_SAY})`;
+    values (${randomUUID()}, ${me.pair_id}, ${sam.id}, ${me.id}, ${fireAt}, ${DEMO_SAY})`;
   return json({ ok: true });
 });
 
