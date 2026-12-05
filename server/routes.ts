@@ -109,7 +109,8 @@ async function pair(req: Request) {
       if (p.n >= 2) return json({ code: "pair_full" }, 409);
       await sql`insert into members (id, pair_id, token, name, tz, window_set) values (${me.id}, ${p.id}, ${me.token}, ${name}, ${tz}, ${windowSet})`;
       const [starter] = await sql`select push_token, push_env from members where pair_id = ${p.id} and id <> ${me.id}`;
-      await push(starter?.push_token ?? null, starter?.push_env ?? null, `${name} joined. Your mornings are theirs now.`, { kind: "joined" });
+      await push(starter?.push_token ?? null, starter?.push_env ?? null,
+        { title: `🎉 ${name} joined`, body: "Your mornings are theirs now 💜" }, { kind: "joined" });
       return json({ memberId: me.id, token: me.token, code });
     }
 
@@ -191,7 +192,10 @@ const putMe = authed("update", async (req, me) => {
   if (picked && !me.window_set && wakes) {
     // Their person was waiting for this to set the first alarm.
     const partner = await partnerOf(me);
-    if (partner) await push(partner.push_token, partner.push_env, `${name} picked a wake-up time. Record their alarm 🤫`, { kind: "window" });
+    if (partner) {
+      await push(partner.push_token, partner.push_env,
+        { title: `⏰ ${name} picked a wake-up time`, body: "Record their first alarm 🤫" }, { kind: "window" });
+    }
   }
   return json({ ok: true });
 });
@@ -238,7 +242,9 @@ const sendAlarm = authed("alarm", async (req, me) => {
   await sql`delete from alarms where from_member = ${me.id} and fire_at > now()`; // one pending alarm per sender
   await sql`insert into alarms (id, pair_id, from_member, to_member, fire_at, audio, say, dare)
     values (${id}, ${me.pair_id}, ${me.id}, ${partner.id}, ${fireAt}, ${audio}, ${say}, ${dare})`;
-  await push(partner.push_token, partner.push_env, `${me.name} recorded your next alarm 🤫`, { kind: "alarm", id });
+  // Quiet: they may be asleep already.
+  await push(partner.push_token, partner.push_env,
+    { title: "🤫 Your next alarm is in", body: `${me.name} recorded it. Sleep tight 🌙`, quiet: true }, { kind: "alarm", id });
   return json({ id, fireAt });
 });
 
@@ -247,8 +253,9 @@ const done = authed("done", async (req, me) => {
     where id = ${param(req, "alarmId")} and to_member = ${me.id} and done_at is null returning from_member, dare`;
   if (!a) return json({ ok: true }); // already told, or not theirs: nothing to do
   const [to] = await sql`select push_token, push_env from members where id = ${a.from_member}`;
-  const said = a.dare ? `${me.name} did your dare. They're up.` : `${me.name} typed it. They're up.`;
-  await push(to?.push_token ?? null, to?.push_env ?? null, said, { kind: "done" });
+  // Quiet: their clip follows in a minute, and that one rings.
+  const title = a.dare ? `💃 ${me.name} did your dare` : `✅ ${me.name} typed it`;
+  await push(to?.push_token ?? null, to?.push_env ?? null, { title, body: "They're up ☀️", quiet: true }, { kind: "done" });
   return json({ ok: true });
 });
 
@@ -280,7 +287,7 @@ const sendReply = authed("reply", async (req, me) => {
   await sql`insert into replies (id, pair_id, alarm_id, from_member, to_member, video, strokes)
     values (${id}, ${me.pair_id}, ${alarmId}, ${me.id}, ${a.from_member}, ${video}, ${strokes === null ? null : sql.json(strokes)})`;
   const [to] = await sql`select push_token, push_env from members where id = ${a.from_member}`;
-  await push(to?.push_token ?? null, to?.push_env ?? null, `${me.name} is up. Watch their reply`, { kind: "reply", id });
+  await push(to?.push_token ?? null, to?.push_env ?? null, { title: `☀️ ${me.name} is up`, body: "Watch their morning 🎬" }, { kind: "reply", id });
   return json({ id });
 });
 
@@ -304,13 +311,16 @@ const cleanEmoji = (v: string) => {
 const react = authed("reaction", async (req, me) => {
   const emoji = cleanEmoji(param(req, "emoji"));
   if (emoji === null) return json({ code: "bad_request" }, 400);
+  const [before] = await sql`select reaction from replies where id = ${param(req, "replyId")} and to_member = ${me.id}`;
   const [r] = await sql`update replies set reaction = ${emoji || null}
     where id = ${param(req, "replyId")} and to_member = ${me.id} returning from_member, alarm_id`;
   if (!r) return json({ code: "not_found" }, 404);
-  if (emoji) {
+  // Only the first reaction tells them: changing it later is quiet (it still shows on their clip).
+  if (emoji && !before?.reaction) {
     const [a] = await sql`select dare from alarms where id = ${r.alarm_id}`;
     const [to] = await sql`select push_token, push_env from members where id = ${r.from_member}`;
-    await push(to?.push_token ?? null, to?.push_env ?? null, `${me.name} reacted ${emoji} to your ${a?.dare ? "dare" : "morning"}`, { kind: "reaction" });
+    await push(to?.push_token ?? null, to?.push_env ?? null,
+      { title: `${emoji} ${me.name} reacted`, body: a?.dare ? "To your dare 💃" : "To your morning" }, { kind: "reaction" });
   }
   return json({ ok: true });
 });

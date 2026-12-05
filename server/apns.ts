@@ -19,10 +19,17 @@ function bearer() {
   return jwt.token;
 }
 
-export async function push(deviceToken: string | null, env: string | null, body: string, data: Record<string, string>) {
+/** A notification: a bold title over its line. `quiet`: delivered without sound or lighting the screen, for news that
+ *  shouldn't wake anyone (an alarm set at night) or that another push follows (they're up, then their clip). */
+export type Note = { title: string; body: string; quiet?: boolean };
+
+export async function push(deviceToken: string | null, env: string | null, note: Note, data: Record<string, string>) {
   if (!deviceToken || !keyId || !teamId || !key) return false;
   const host = env === "sandbox" ? "https://api.sandbox.push.apple.com" : "https://api.push.apple.com";
-  const payload = JSON.stringify({ aps: { alert: { body }, sound: "default", "content-available": 1 }, ...data });
+  const aps = note.quiet
+    ? { alert: { title: note.title, body: note.body }, "interruption-level": "passive", "content-available": 1 }
+    : { alert: { title: note.title, body: note.body }, sound: "default", "content-available": 1 };
+  const payload = JSON.stringify({ aps, ...data });
   return new Promise<boolean>((resolve) => {
     const client = connect(host);
     client.on("error", (e) => { console.error("apns: connect failed", e); resolve(false); });
