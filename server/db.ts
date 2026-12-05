@@ -21,6 +21,11 @@ export type Member = {
   window_set: boolean;
   /** Their face: an emoji, "photo:<version>" (the picture is in `faces`), or null for their initial. */
   face: string | null;
+  /** Their last ping (POST /ping): when they asked, and for which morning (its alarm time). */
+  pinged_at: Date | null;
+  pinged_for: Date | null;
+  /** One-off mornings, by date in their time zone: another time, or null for no alarm that day. */
+  overrides: { date: string; minute: number | null }[] | null;
 };
 
 let ready: Promise<unknown> | null = null;
@@ -46,6 +51,9 @@ export function ensureTables() {
     alter table replies add column if not exists strokes jsonb;
     alter table pairs add column if not exists plus boolean not null default false;
     alter table members add column if not exists face text;
+    alter table members add column if not exists pinged_at timestamptz;
+    alter table members add column if not exists pinged_for timestamptz;
+    alter table members add column if not exists overrides jsonb;
     create table if not exists faces (member_id text primary key references members(id) on delete cascade, photo bytea not null);
     -- Since 1.0.1 an alarm rings at one time, not a secret minute in a range: every window is its end minute.
     alter table members alter column win_start set default 390;

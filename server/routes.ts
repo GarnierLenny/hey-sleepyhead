@@ -12,8 +12,10 @@ import { cleanFace, cleanSay, strokesHeader } from "./say.ts";
 //                                   DEMO42 is for Apple's reviewers: "Sam" has already set your alarm 2 minutes out.
 //   GET /me                         everything the app shows, including the next alarm set for me (the phone needs
 //                                   its time to schedule it; the app keeps it a surprise).
-//   PUT /me {name?, tz?, schedule?, winStart?, winEnd?, pushToken?, pushEnv?, face?}
+//   PUT /me {name?, tz?, schedule?, overrides?, winStart?, winEnd?, pushToken?, pushEnv?, face?}
 //                                   schedule: Monday to Sunday, each {start, end} in minutes or null for a day off.
+//                                   overrides: one-off mornings, [{date: "YYYY-MM-DD", minute | null}] (null: no alarm
+//                                   that day), the coming week only. An alarm already set for me follows my new time.
 //                                   face: one emoji, or null for your initial (a photo goes through POST /face).
 //   POST /face                      body: your photo (.jpg, square, small). Your face is that photo from now on.
 //   GET /face?of=me|partner         that face's photo, when it is one.
@@ -32,6 +34,8 @@ import { cleanFace, cleanSay, strokesHeader } from "./say.ts";
 //                                   ([{at, text}], [] for a dare). Goes to whoever recorded that alarm.
 //   GET /reply?id=                  the clip, for the two of them.
 //   POST /reaction?replyId=&emoji=  my reaction to a reply sent to me (one emoji, or empty to take it back): tells them.
+//   POST /ping?at=<ISO>             I wake at `at` (my next morning) and nothing is set for it yet: asks my partner to
+//                                   record it, once per morning.
 //   GET /replies?before=<ISO>       our mornings: replies sent both ways, newest first, 60 at a time (before: the oldest
 //                                   one the phone has, for the 60 after it), each with when its alarm rang, fromMe
 //                                   (my own face) or not (theirs), and the sentence typed or the dare done (say).
@@ -69,6 +73,30 @@ const weekdayIn = (tz: string, d: Date) =>
 /** Every day's window: the stored schedule, or the single window on all seven days. */
 const scheduleOf = (m: Member): (Window | null)[] =>
   Array.isArray(m.schedule) && m.schedule.length === 7 ? m.schedule : Array(7).fill({ start: m.win_start, end: m.win_end });
+
+const ymdIn = (tz: string, d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d);
+
+/** That morning's window: a one-off for its date, else the weekday's. Null: nothing rings. */
+function windowOn(m: Member, d: Date): Window | null {
+  const date = ymdIn(m.tz, d);
+  const once = (m.overrides ?? []).find((o) => o.date === date);
+  if (once) return once.minute === null ? null : { start: once.minute, end: once.minute };
+  return scheduleOf(m)[weekdayIn(m.tz, d)];
+}
+
+/** One-offs from today to 8 days out, one per date, or undefined if any is malformed. */
+function cleanOverrides(v: unknown, tz: string): Member["overrides"] | undefined {
+  if (!Array.isArray(v) || v.length > 7) return undefined;
+  const today = ymdIn(tz, new Date()), last = ymdIn(tz, new Date(Date.now() + 8 * 86_400_000));
+  const kept = new Map<string, number | null>();
+  for (const o of v) {
+    const { date, minute } = (o ?? {}) as Record<string, unknown>;
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined;
+    if (minute !== null && !(Number.isInteger(minute) && (minute as number) >= 0 && (minute as number) < 1440)) return undefined;
+    if (date >= today && date <= last) kept.set(date, minute as number | null);
+  }
+  return [...kept].map(([date, minute]) => ({ date, minute }));
+}
 
 /** A valid day, or undefined. Since 1.0.1 it rings at one time: a range an older app sends becomes its end minute. */
 function cleanWindow(w: unknown): Window | undefined {
@@ -142,6 +170,7 @@ async function pair(req: Request) {
 const window = (m: Member) => ({ start: m.win_start, end: m.win_end });
 const person = (m: Member) => ({
   name: m.name, tz: m.tz, window: window(m), schedule: scheduleOf(m), windowSet: m.window_set, face: m.face,
+  pingedAt: m.pinged_at, pingedFor: m.pinged_for, overrides: m.overrides ?? [],
 });
 
 const getMe = authed("me", async (_req, me) => {
@@ -189,12 +218,15 @@ const putMe = authed("update", async (req, me) => {
   // An emoji face replaces a photo; null goes back to the initial.
   const face = b.face === undefined ? me.face : b.face === null ? null : cleanFace(b.face);
   if (b.face != null && face === null) return json({ code: "bad_face" }, 400);
+  const overrides = b.overrides === undefined ? me.overrides : cleanOverrides(b.overrides, tz);
+  if (overrides === undefined) return json({ code: "bad_window" }, 400);
   // Any window sent counts as picked.
   const picked = b.schedule !== undefined || b.winStart !== undefined || b.winEnd !== undefined;
   await sql`update members set name = ${name}, tz = ${tz}, win_start = ${start}, win_end = ${end},
     schedule = ${schedule === null ? null : sql.json(schedule)}, push_token = ${pushToken}, push_env = ${pushEnv},
-    window_set = ${me.window_set || picked}, face = ${face}
+    window_set = ${me.window_set || picked}, face = ${face}, overrides = ${overrides === null ? null : sql.json(overrides)}
     where id = ${me.id}`;
+  await followMyTime(me.id);
   if (face !== me.face && !face?.startsWith("photo:")) await sql`delete from faces where member_id = ${me.id}`;
   if (b.plus === true) await sql`update pairs set plus = true where id = ${me.pair_id}`;
   // Nobody to wake on an all-off week: the one who only records doesn't make the other wait.
@@ -209,6 +241,24 @@ const putMe = authed("update", async (req, me) => {
   }
   return json({ ok: true });
 });
+
+/** The alarm set for me follows my time: moved (with a new id, so phones set it again), or gone on a morning now off.
+ *  A move into the past (changed during that very morning) leaves it where it was. */
+async function followMyTime(memberId: string) {
+  const [me] = (await sql`select * from members where id = ${memberId}`) as unknown as Member[];
+  const [pending] = await sql`select id, fire_at from alarms where to_member = ${memberId} and fire_at > now() + interval '1 minute'`;
+  if (!me || !pending) return;
+  const fire = new Date(pending.fire_at);
+  const day = windowOn(me, fire);
+  if (!day) {
+    await sql`delete from alarms where id = ${pending.id}`;
+    return;
+  }
+  const moved = new Date(+fire + (day.end - minuteIn(me.tz, fire)) * 60_000);
+  if (+moved !== +fire && +moved > Date.now() + 60_000) {
+    await sql`update alarms set id = ${randomUUID()}, fire_at = ${moved} where id = ${pending.id}`;
+  }
+}
 
 const sendFace = authed("face", async (req, me) => {
   const photo = Buffer.from(await req.arrayBuffer());
@@ -243,7 +293,7 @@ const sendAlarm = authed("alarm", async (req, me) => {
   if (!partner) return json({ code: "no_partner" }, 409);
   if (!partner.window_set) return json({ code: "no_window" }, 409);
   const at = minuteIn(partner.tz, fireAt);
-  const day = scheduleOf(partner)[weekdayIn(partner.tz, fireAt)];
+  const day = windowOn(partner, fireAt);
   if (!day) return json({ code: "day_off" }, 400);
   if (at < day.start || at > day.end) return json({ code: "outside_window" }, 400);
   const id = randomUUID();
@@ -301,6 +351,30 @@ const sendReply = authed("reply", async (req, me) => {
   const [to] = await sql`select push_token, push_env from members where id = ${a.from_member}`;
   await push(to?.push_token ?? null, to?.push_env ?? null, { title: `☀️ ${me.name} is up`, body: "Watch their morning 🎬" }, { kind: "reply", id });
   return json({ id });
+});
+const ping = authed("ping", async (req, me) => {
+  const at = new Date(param(req, "at"));
+  const lead = +at - Date.now();
+  if (isNaN(+at) || lead < 0 || lead > 8 * 24 * 3600_000) return json({ code: "bad_time" }, 400);
+  // It has to be one of my mornings, at my time.
+  const day = windowOn(me, at);
+  if (!day || minuteIn(me.tz, at) !== day.end) return json({ code: "bad_time" }, 400);
+  const partner = await partnerOf(me);
+  if (!partner) return json({ code: "no_partner" }, 409);
+  const [set] = await sql`select 1 from alarms where to_member = ${me.id} and fire_at > now()`;
+  if (set) return json({ code: "already_set" }, 409);
+  // One ping a morning (by its date: moving its time doesn't make room for another).
+  if (me.pinged_for && ymdIn(me.tz, new Date(me.pinged_for)) === ymdIn(me.tz, at)) return json({ code: "already_pinged" }, 409);
+  const [first] = await sql`update members set pinged_at = now(), pinged_for = ${at} where id = ${me.id} returning pinged_at as "pingedAt"`;
+  const time = `${Math.floor(day.end / 60)}:${String(day.end % 60).padStart(2, "0")}`;
+  const ymd = (d: Date) => ymdIn(me.tz, d);
+  const when = ymd(at) === ymd(new Date()) ? "today"
+    : ymd(at) === ymd(new Date(Date.now() + 86_400_000)) ? "tomorrow"
+    : `on ${new Intl.DateTimeFormat("en-US", { timeZone: me.tz, weekday: "long" }).format(at)}`;
+  await push(partner.push_token, partner.push_env,
+    { title: `👋 ${me.name} is waiting for their alarm`, body: `They wake at ${time} ${when}. Your voice, 30 seconds 🎙️🤫` },
+    { kind: "ping" });
+  return json(first);
 });
 
 const listReplies = authed("replies", async (req, me) => {
@@ -361,4 +435,5 @@ export const routes: Record<string, Handler> = {
   "GET /reply": getReply,
   "GET /replies": listReplies,
   "POST /reaction": react,
+  "POST /ping": ping,
 };
