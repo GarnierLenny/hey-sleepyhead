@@ -52,6 +52,10 @@ enum Palette {
 
   static let blush = Color(light: 0xFF6FA8, dark: 0xFF85B6)
   static let sky = Color(light: 0x2FA8F5, dark: 0x57BAFF)
+  // Soft grounds for an emoji face.
+  static let blushSoft = Color(light: 0xFFE6F0, dark: 0x2E1624)
+  static let skySoft = Color(light: 0xE2F3FE, dark: 0x0F2233)
+  static let yolkSoft = Color(light: 0xFFF6D6, dark: 0x2A2410)
 
   static let mint = Color(light: 0x1FC46F, dark: 0x3DD68A)
   static let mintLip = Color(light: 0x129A54, dark: 0x22A867)
@@ -199,8 +203,7 @@ struct Pressable: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
       .contentShape(Rectangle())  // the whole surface answers, gaps included
-      .scaleEffect(configuration.isPressed ? Motion.shrink : 1)
-      .animation(.press, value: configuration.isPressed)
+      .animation(.press) { $0.scaleEffect(configuration.isPressed ? Motion.shrink : 1) }
   }
 }
 
@@ -216,8 +219,7 @@ struct QuietStyle: ButtonStyle {
       .foregroundStyle(muted ? Palette.inkMuted : Palette.violetText)
       .frame(minWidth: 44, minHeight: 44)
       .contentShape(Rectangle())
-      .scaleEffect(configuration.isPressed ? Motion.shrink : 1)
-      .animation(.press, value: configuration.isPressed)
+      .animation(.press) { $0.scaleEffect(configuration.isPressed ? Motion.shrink : 1) }
   }
 }
 
@@ -271,13 +273,13 @@ struct Display: View {
   }
 }
 
-/// The app's name, in the icon's own glossy material (design/hey-wordmark.png, transparent).
+/// The app's name, in the icon's own glossy material, on a dreamy wave (design/hey-wordmark-wave.png, transparent).
 struct Wordmark: View {
   var body: some View {
     Image("HeyWordmark")
       .resizable()
       .scaledToFit()
-      .frame(height: 58)
+      .frame(height: 41)
       .accessibilityLabel("Hey Sleepyhead")
   }
 }
@@ -524,19 +526,60 @@ extension View {
 
 // MARK: Faces
 
-/// Their face: the first frame of their latest reply, or their initial on a warm room before the first one.
+/// What someone looks like: a photo, or an emoji on its soft colour. None: their initial.
+enum Face: Equatable {
+  case photo(UIImage)
+  case emoji(String)
+
+  /// The first-run picks, each on a colour that isn't its own (a green frog on green turns to mud).
+  static let quick = ["🐻", "🐸", "🦊", "🐼", "🐱", "🦄", "🌞"]
+  private static let grounds: [String: Color] = [
+    "🐻": Palette.sunriseSoft, "🐸": Palette.blushSoft, "🦊": Palette.skySoft, "🐼": Palette.mintSoft,
+    "🐱": Palette.violetSoft, "🦄": Palette.yolkSoft, "🌞": Palette.skySoft,
+  ]
+  private static let others = [Palette.sunriseSoft, Palette.blushSoft, Palette.skySoft, Palette.mintSoft, Palette.violetSoft, Palette.yolkSoft]
+
+  /// An emoji's colour: curated for the quick picks, else always the same one of the six, on both phones.
+  static func ground(_ emoji: String) -> Color {
+    grounds[emoji] ?? others[Int(emoji.unicodeScalars.reduce(0) { $0 &+ $1.value } % UInt32(others.count))]
+  }
+
+  /// A photo, cut to the middle square: what the server keeps and the partner sees.
+  static func square(_ image: UIImage, side: CGFloat = 512) -> UIImage {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let scale = side / min(image.size.width, image.size.height)
+    let drawn = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+    return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
+      image.draw(in: CGRect(origin: CGPoint(x: (side - drawn.width) / 2, y: (side - drawn.height) / 2), size: drawn))
+    }
+  }
+
+  static func check() {
+    assert(ground("🐸") == Palette.blushSoft)  // curated
+    assert(ground("🦀") == ground("🦀"))  // the same on both phones
+    let photo = square(UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200)).image { _ in }, side: 64)
+    assert(photo.size == CGSize(width: 64, height: 64))
+  }
+}
+
+/// Their face: their photo or emoji, or their initial on a warm room until they pick one.
 struct Avatar: View {
   let name: String
-  var image: UIImage?
+  var face: Face?
   var size: CGFloat = 64
   /// A violet ring: your voice is waiting for them.
   var ring = false
 
   var body: some View {
     ZStack {
-      if let image {
+      switch face {
+      case .photo(let image):
         Image(uiImage: image).resizable().scaledToFill()
-      } else {
+      case .emoji(let emoji):
+        Face.ground(emoji)
+        Text(emoji).font(.system(size: size * 0.56))
+      case nil:
         CameraStandIn.room
         Text(String(name.prefix(1)).uppercased())
           .font(.system(size: size * 0.42, weight: .semibold, design: .rounded))

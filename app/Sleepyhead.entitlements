@@ -5,5 +5,8 @@
 	<!-- Push: Xcode switches this to "production" when it exports for the App Store. -->
 	<key>aps-environment</key>
 	<string>development</string>
+	<!-- The ring's notification and the "closed" warning get through Sleep Focus and Do Not Disturb. -->
+	<key>com.apple.developer.usernotifications.time-sensitive</key>
+	<true/>
 </dict>
 </plist>

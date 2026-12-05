@@ -6,6 +6,7 @@ struct SettingsSheet: View {
   let model: AppModel
   @State private var confirmUnpair = false
   @State private var plusSheet = false
+  @State private var faceSheet = false
   @AppStorage(Appearance.key) private var appearance = Appearance.system.rawValue
   @Environment(\.dismiss) private var dismiss
 
@@ -24,11 +25,19 @@ struct SettingsSheet: View {
 
         plus.padding(.top, Space.s6)
 
-        if let partner = model.state?.partner {
+        if let partner = model.state?.partner, let me = model.state?.me {
           section("Your pair")
           group {
+            Button { faceSheet = true } label: {
+              row {
+                Avatar(name: me.name, face: model.myFace, size: 32)
+                value(me.name, nil)
+              }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Your face")
             row {
-              Avatar(name: partner.name, image: model.replyThumbnail, size: 32)
+              Avatar(name: partner.name, face: model.partnerFace, size: 32)
               value(partner.name, "Paired")
             }
             if let code = model.state?.code { row { value("Pair code", code) } }
@@ -66,9 +75,12 @@ struct SettingsSheet: View {
         #endif
 
         if !model.testPair {
-          Button("Unpair and delete everything") { confirmUnpair = true }
-            .buttonStyle(LipButtonStyle(kind: .ghost))
-            .foregroundStyle(Palette.alarmText)
+          Button {
+            confirmUnpair = true
+          } label: {
+            Text("Unpair and delete everything").foregroundStyle(Palette.alarmText)  // inside the label: the style's violet can't win
+          }
+          .buttonStyle(LipButtonStyle(kind: .ghost))
             .padding(.top, Space.s6)
           Text("Deletes both of you, every voice and every reply.")
             .font(.detail)
@@ -82,6 +94,12 @@ struct SettingsSheet: View {
     }
     .background(Palette.surface)
     .sheet(isPresented: $plusSheet) { PlusSheet(model: model) }
+    .sheet(isPresented: $faceSheet) {
+      FaceStep(name: model.state?.me.name ?? "", editing: true, current: model.myFace) { face in
+        faceSheet = false
+        Task { await model.setFace(face) }
+      }
+    }
     .confirmationDialog("Unpair from \(model.state?.partner?.name ?? "them")?", isPresented: $confirmUnpair, titleVisibility: .visible) {
       Button("Unpair and delete", role: .destructive) {
         Task {
@@ -195,8 +213,7 @@ private struct SegmentStyle: ButtonStyle {
       .background(picked ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
       .overlay(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous).strokeBorder(picked ? Palette.violet : .clear, lineWidth: 2))
       .contentShape(Rectangle())
-      .scaleEffect(configuration.isPressed ? Motion.shrink : 1)
-      .animation(.press, value: configuration.isPressed)
+      .animation(.press) { $0.scaleEffect(configuration.isPressed ? Motion.shrink : 1) }
       .sensoryFeedback(.tick, trigger: picked)
   }
 }
@@ -207,9 +224,21 @@ private struct SegmentStyle: ButtonStyle {
     let model: AppModel
     @State private var partner = "Sam"
     @State private var busy = false
+    @AppStorage("lastRing") private var lastRing: String?
 
     var body: some View {
       VStack(alignment: .leading, spacing: Space.s2) {
+        Eyebrow("Test the morning · debug build").padding(.top, Space.s8)
+        Button("Ring my alarm in 10 seconds") { run { await model.ringSoon() } }
+          .buttonStyle(LipButtonStyle(kind: .secondary))
+        Text(
+          model.state?.incoming == nil
+            ? "Nothing is recorded for you: it rings with the last voice and a sample sentence, and the reply won't send."
+            : "\(model.state?.partner.map { "\($0.name)'s" } ?? "Their") voice and \(model.state?.incoming?.dare == true ? "dare" : "sentence"), as if it were the morning. Lock the phone to see it ring. Your real alarm is set again afterwards."
+        )
+        .font(.detail)
+        .foregroundStyle(Palette.inkMuted)
+        if let lastRing { Text("Last ring · \(lastRing)").font(.detail).foregroundStyle(Palette.ink) }
         Eyebrow("Both sides · debug build").padding(.top, Space.s8)
         if model.testPair {
           Text("You're playing \(model.state?.me.name ?? "…")").font(.bodyStrong).foregroundStyle(Palette.ink)

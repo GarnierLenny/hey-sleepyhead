@@ -14,6 +14,8 @@ struct Person: Codable {
   var schedule: [Window?]?
   /// They picked a wake-up time. False only after joining from 1.0.2 on, until they do; older servers send none.
   var windowSet: Bool?
+  /// Their face: an emoji, "photo:<version>" (GET /face), or nil for their initial. Older servers send none.
+  var face: String?
   var timeZone: TimeZone { TimeZone(identifier: tz) ?? .current }
   /// Every day's window, Monday first.
   var days: [Window?] { schedule?.count == 7 ? schedule! : Array(repeating: window, count: 7) }
@@ -44,6 +46,10 @@ struct ReplyRef: Codable, Equatable, Identifiable {
   var reaction: String?
   /// It answered a dare, not a sentence (GET /replies only).
   var dare: Bool?
+  /// The sentence typed, or the dare done (GET /replies only; older servers send none).
+  var say: String?
+  /// How it was typed, to replay over the clip ([] for a dare). Nil: an older clip, its words drawn into the picture.
+  var strokes: [Captions.Stroke]?
   var mine: Bool { fromMe == true }
 }
 

@@ -181,7 +181,7 @@ struct SamView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: Space.s4) {
-          Avatar(name: name, image: model.replyThumbnail, size: 80)
+          Avatar(name: name, face: model.partnerFace, size: 80)
           VStack(alignment: .leading, spacing: 2) {
             Text(name).font(.display).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
             Text(upAt).font(.bodyText).foregroundStyle(Palette.inkMuted)

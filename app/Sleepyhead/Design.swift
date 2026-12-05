@@ -55,11 +55,11 @@ private struct Lipped<S: InsettableShape>: ViewModifier {
     content
       .background(fill, in: shape)
       .overlay { if let stroke { shape.strokeBorder(stroke, lineWidth: 2) } }
-      // The face sinks; `offset` moves only the drawing, so the lip behind keeps the face's own size and place.
-      .offset(y: pressed && lip != nil ? Radius.lip : 0)
+      // The face sinks; `offset` moves only the drawing, so the lip behind keeps the face's own size and place. The
+      // press animates the sink alone: scoped, so a layout change released on the same frame doesn't ride along.
+      .animation(.press) { $0.offset(y: pressed && lip != nil ? Radius.lip : 0) }
       .background { if let lip { shape.fill(lip).offset(y: Radius.lip) } }
       .padding(.bottom, lip == nil ? 0 : Radius.lip)
-      .animation(.press, value: pressed)
   }
 }
 
@@ -107,8 +107,7 @@ struct LipButtonStyle: ButtonStyle {
         shape, fill: enabled ? c.fill : (kind == .ghost ? .clear : Palette.surfaceSunken),
         stroke: enabled ? c.stroke : nil, lip: enabled ? c.lip : nil, pressed: pressed
       )
-      .scaleEffect(kind == .ghost && pressed ? Motion.shrink : 1)  // no lip: it shrinks
-      .animation(.press, value: pressed)
+      .animation(.press) { $0.scaleEffect(kind == .ghost && pressed ? Motion.shrink : 1) }  // no lip: it shrinks
       .sensoryFeedback(.tap, trigger: pressed) { _, now in now && enabled && kind != .ghost }
   }
 }
@@ -230,20 +229,25 @@ struct LessonHeader: View {
 struct Track: View {
   let step: Int
   let labels: [String]
+  /// On the night band: white, the step to come in yolk.
+  var onNight = false
+
+  private var done: Color { onNight ? .white : Palette.violet }
+  private var now: Color { onNight ? Palette.yolk : Palette.violet }
 
   var body: some View {
     VStack(spacing: Space.s2) {
       HStack(spacing: Space.s1) {
         ForEach(0..<3, id: \.self) { i in
           dot(i)
-          if i < 2 { Capsule().fill(step >= 0 && i < step ? Palette.violet : Palette.line).frame(height: 4) }
+          if i < 2 { Capsule().fill(step >= 0 && i < step ? done : onNight ? .white.opacity(0.22) : Palette.line).frame(height: 4) }
         }
       }
       HStack {
         ForEach(0..<3, id: \.self) { i in
           Text(labels[i])
             .font(i == step ? .label.leading(.tight) : .detail)
-            .foregroundStyle(i == step ? Palette.violetText : Palette.inkMuted)
+            .foregroundStyle(i == step ? (onNight ? Palette.yolk : Palette.violetText) : onNight ? .white.opacity(0.72) : Palette.inkMuted)
             .frame(maxWidth: .infinity, alignment: i == 0 ? .leading : i == 1 ? .center : .trailing)
         }
       }
@@ -256,15 +260,15 @@ struct Track: View {
     if step >= 0, i < step {
       Image(systemName: "checkmark")
         .font(.system(size: 11, weight: .black))
-        .foregroundStyle(Palette.onViolet)
+        .foregroundStyle(onNight ? Palette.night : Palette.onViolet)
         .frame(width: 24, height: 24)
-        .background(Palette.violet, in: Circle())
+        .background(done, in: Circle())
     } else if i == step {
-      Circle().strokeBorder(Palette.violet, lineWidth: 3).background(Circle().fill(Palette.surface))
-        .overlay(Circle().fill(Palette.violet).frame(width: 8, height: 8))
+      Circle().strokeBorder(now, lineWidth: 3).background(Circle().fill(onNight ? .clear : Palette.surface))
+        .overlay(Circle().fill(now).frame(width: 8, height: 8))
         .frame(width: 24, height: 24)
     } else {
-      Circle().strokeBorder(Palette.lineControl, lineWidth: 2).frame(width: 24, height: 24)
+      Circle().strokeBorder(onNight ? .white.opacity(0.35) : Palette.lineControl, lineWidth: 2).frame(width: 24, height: 24)
     }
   }
 }
@@ -279,6 +283,42 @@ struct PlusLock: View {
       .frame(width: size, height: size)
       .background(Palette.yolk, in: Circle())
       .accessibilityLabel("Plus")
+  }
+}
+
+/// A sound to hear first, as a round button's face: ▶, then while it plays a stop square with a ring filling for its
+/// length, the way a song preview works in Music. Tapping again stops it (and the next play starts over).
+struct PlayStop: View {
+  let playing: Bool
+  /// How long it plays, for the ring. None: no ring.
+  var length: Double? = nil
+  var size: CGFloat = 36
+  var ink: Color = Palette.violetText
+  var ring: Color = Palette.violet
+
+  var body: some View {
+    Image(systemName: playing ? "stop.fill" : "play.fill")
+      .font(.system(size: size * 0.36, weight: .bold))
+      .foregroundStyle(ink)
+      .contentTransition(.symbolEffect(.replace))
+      .frame(width: size, height: size)
+      .overlay { if playing, let length, length > 0 { Ring(length: length, color: ring) } }
+      .animation(.quick, value: playing)
+  }
+
+  private struct Ring: View {
+    let length: Double
+    let color: Color
+    @State private var full = false
+
+    var body: some View {
+      Circle()
+        .trim(from: 0, to: full ? 1 : 0)
+        .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+        .rotationEffect(.degrees(-90))
+        .padding(1.25)
+        .onAppear { withAnimation(.time(length)) { full = true } }
+    }
   }
 }
 
@@ -318,40 +358,76 @@ extension View {
 /// The two peaks' confetti (you're up, Plus is on): bits in the bright colours, falling once. Still with Reduce Motion.
 struct Confetti: View {
   var colors: [Color] = [Palette.yolk, Palette.blush, Palette.sky, .white]
-  @State private var fallen = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var start = Date.now
+  /// Every piece has left the screen: nothing left to draw.
+  @State private var over = false
 
-  private struct Bit: Identifiable {
-    let id: Int
-    let x, y, w, h, angle: CGFloat
+  private struct Bit {
+    let x, delay, fall, sway, swaySpeed, phase, spin, flipSpeed, angle, w, h: Double
     let round: Bool
+    let color: Int
   }
 
+  /// The same burst every time: they start just above the top, a few at a time, tumble and sway on the way down.
   private static let bits: [Bit] = {
-    var generator = SeededGenerator(seed: 5)
-    return (0..<34).map { i in
-      let round = Bool.random(using: &generator)
-      let w = CGFloat.random(in: 6...10, using: &generator)
+    var g = SeededGenerator(seed: 5)
+    return (0..<56).map { i in
+      let round = Bool.random(using: &g)
+      let w = Double.random(in: 6...10, using: &g)
       return Bit(
-        id: i, x: .random(in: 0...1, using: &generator), y: .random(in: 0.05...0.6, using: &generator), w: w,
-        h: round ? w : .random(in: 12...16, using: &generator), angle: .random(in: -60...60, using: &generator), round: round)
+        x: .random(in: 0...1, using: &g), delay: .random(in: 0...0.7, using: &g), fall: .random(in: 2.2...3, using: &g),
+        sway: .random(in: 8...26, using: &g), swaySpeed: .random(in: 2...4, using: &g), phase: .random(in: 0...(2 * .pi), using: &g),
+        spin: .random(in: -4...4, using: &g), flipSpeed: .random(in: 4...9, using: &g), angle: .random(in: 0...(2 * .pi), using: &g),
+        w: w, h: round ? w : .random(in: 12...16, using: &g), round: round, color: i)
     }
   }()
+  private static let duration = bits.map { $0.delay + $0.fall }.max() ?? 3.7
 
   var body: some View {
-    GeometryReader { geo in
-      ForEach(Self.bits) { bit in
-        RoundedRectangle(cornerRadius: bit.round ? bit.w / 2 : 2)
-          .fill(colors[bit.id % colors.count])
-          .frame(width: bit.w, height: bit.h)
-          .rotationEffect(.degrees(bit.angle + (fallen ? 40 : 0)))
-          .position(x: bit.x * geo.size.width, y: bit.y * geo.size.height + (fallen ? 0 : -60))
-          .opacity(fallen ? 1 : 0)
+    Group {
+      if reduceMotion {
+        still
+      } else if !over {
+        TimelineView(.animation) { context in
+          let t = context.date.timeIntervalSince(start)
+          Canvas { ctx, size in
+            for bit in Self.bits {
+              let p = (t - bit.delay) / bit.fall
+              guard p > 0, p < 1 else { continue }
+              let local = t - bit.delay
+              // A little faster as they go, like paper catching up to its own speed.
+              let y = -20 + (size.height + 40) * (0.7 * p + 0.3 * p * p)
+              let x = bit.x * size.width + sin(local * bit.swaySpeed + bit.phase) * bit.sway
+              var piece = ctx
+              piece.translateBy(x: x, y: y)
+              piece.rotate(by: .radians(bit.angle + bit.spin * local))
+              piece.scaleBy(x: cos(local * bit.flipSpeed), y: 1)  // the tumble: it turns edge-on and back
+              let rect = CGRect(x: -bit.w / 2, y: -bit.h / 2, width: bit.w, height: bit.h)
+              piece.fill(Path(roundedRect: rect, cornerRadius: bit.round ? bit.w / 2 : 2), with: .color(colors[bit.color % colors.count]))
+            }
+          }
+        }
+        .task {
+          try? await Task.sleep(for: .seconds(Self.duration))
+          over = true
+        }
       }
     }
     .allowsHitTesting(false)
     .accessibilityHidden(true)
-    .onAppear {
-      withAnimation(UIAccessibility.isReduceMotionEnabled ? .none : .spring(duration: 1.1, bounce: 0.2)) { fallen = true }
+  }
+
+  /// Reduce Motion: the pieces scattered and still.
+  private var still: some View {
+    GeometryReader { geo in
+      ForEach(Array(Self.bits.prefix(34).enumerated()), id: \.offset) { i, bit in
+        RoundedRectangle(cornerRadius: bit.round ? bit.w / 2 : 2)
+          .fill(colors[i % colors.count])
+          .frame(width: bit.w, height: bit.h)
+          .rotationEffect(.radians(bit.angle))
+          .position(x: bit.x * geo.size.width, y: (0.05 + bit.delay / 0.7 * 0.55) * geo.size.height)
+      }
     }
   }
 }

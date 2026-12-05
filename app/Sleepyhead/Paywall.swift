@@ -61,14 +61,22 @@ final class Store {
 
   func refreshEntitlement() async {
     var active = false
+    var trialEnds: Date?
     for await result in Transaction.currentEntitlements {
       if case .verified(let transaction) = result, [Self.monthly, Self.yearly].contains(transaction.productID),
         transaction.revocationDate == nil
       {
         active = true
+        // In the free week and set to renew: a reminder the day before it turns paid.
+        if transaction.offer?.paymentMode == .freeTrial, let end = transaction.expirationDate,
+          case .verified(let renewal)? = await transaction.subscriptionStatus?.renewalInfo, renewal.willAutoRenew
+        {
+          trialEnds = end
+        }
       }
     }
     subscribed = active
+    Notices.trialReminder(ends: trialEnds)
   }
 
   enum Outcome { case bought, cancelled, pending }
@@ -171,11 +179,13 @@ struct PaywallView: View {
   @State private var restoring = false
   @State private var problem: String?
 
-  private static let perks = [
-    "Every emoji to react, 🐸 included",
-    "A dare every night, not one a week",
-    "Every saved alarm, one tap to resend",
-    "Every morning kept, forever",
+  /// What Plus adds, one short line each, each with its own icon and colour so the list scans.
+  private static let perks: [(symbol: String, tint: Color, text: String)] = [
+    ("face.smiling.inverse", Palette.blush, "Every emoji to react with"),
+    ("speaker.wave.3.fill", Palette.violet, "All \(AlarmSound.allCases.count) alarm sounds"),
+    ("figure.dance", Palette.sunrise, "A dare every night"),
+    ("arrow.counterclockwise", Palette.sky, "Resend any alarm you've made"),
+    ("video.fill", Palette.mint, "Every morning video, saved"),
   ]
   private var offer: Offer? { store.offers.first { $0.id == picked } }
   private var partner: String { model.state?.partner?.name ?? "Your person" }
@@ -189,9 +199,8 @@ struct PaywallView: View {
           .foregroundStyle(Palette.ink)
           .padding(.top, Space.s6)
           .accessibilityAddTraits(.isHeader)
-        Text("One subscription. \(partner) gets it too, free.").font(.bodyText).foregroundStyle(Palette.inkMuted).padding(.top, Space.s2)
-        perks.padding(.top, Space.s5)
-        plans.padding(.top, Space.s6)
+        Text("One subscription covers \(partner) too.").font(.bodyText).foregroundStyle(Palette.inkMuted).padding(.top, Space.s2)
+        perks.padding(.top, Space.s6)
       }
       .padding(.horizontal, Space.gutter)
       .padding(.top, Space.s2)
@@ -213,8 +222,8 @@ struct PaywallView: View {
     // The picture fills a fixed frame: its own width never widens the page.
     Color.clear
       .frame(maxWidth: .infinity)
-      .frame(height: 192)
-      .background { Image("PaywallBanner").resizable().scaledToFill() }
+      .frame(height: 128)
+      .background(alignment: .top) { Image("PaywallBanner").resizable().scaledToFill() }  // crop the floor, keep the faces
       .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
       .accessibilityElement()
       .accessibilityLabel("Half asleep, he does the dance she dared him to. She laughs, watching from her phone.")
@@ -233,25 +242,26 @@ struct PaywallView: View {
   }
 
   private var perks: some View {
-    VStack(alignment: .leading, spacing: Space.s2) {
-      ForEach(Self.perks, id: \.self) { perk in
+    VStack(alignment: .leading, spacing: 10) {
+      ForEach(Self.perks, id: \.text) { perk in
         HStack(spacing: Space.s3) {
-          Image(systemName: "checkmark")
-            .font(.system(size: 12, weight: .heavy))
-            .foregroundStyle(Palette.violetText)
-            .frame(width: 24, height: 24)
-            .background(Palette.violetSoft, in: Circle())
+          Image(systemName: perk.symbol)
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(perk.tint)
+            .frame(width: 32, height: 32)
+            .background(perk.tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .accessibilityHidden(true)
-          Text(perk).font(.bodyText).foregroundStyle(Palette.ink)
+          Text(perk.text).font(.bodyText).foregroundStyle(Palette.ink)
         }
       }
     }
   }
 
-  // MARK: The part that stays put: button, price, links
+  // MARK: The part that stays put: the plans, the button, the price, the links. Always in reach, never cut off.
 
   private var checkout: some View {
     VStack(spacing: Space.s2) {
+      plans.padding(.bottom, Space.s3)
       if let problem {
         Text(problem).font(.detail).foregroundStyle(Palette.alarmText).multilineTextAlignment(.center).transition(.step)
       }
@@ -275,8 +285,9 @@ struct PaywallView: View {
       links
     }
     .padding(.horizontal, Space.gutter)
-    .padding(.top, Space.s3)
+    .padding(.top, Space.s6)  // room for the "Save" tag above the plans
     .background(Palette.surface)
+    .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 2) }
     .animation(.settle, value: problem)
     .animation(.quick, value: picked)
     .sensoryFeedback(.buzz, trigger: problem) { _, new in new != nil }
@@ -311,7 +322,6 @@ struct PaywallView: View {
       VStack(alignment: .leading, spacing: 2) {
         Text(offer.name).font(.bodyStrong).fontWeight(.heavy)
         Text("\(Text(offer.price).font(.titleText).monospacedDigit())\(Text(" / \(offer.unit)").font(.detail).foregroundStyle(Palette.inkMuted))")
-        Text("\(offer.perPerson)/month each").font(.detail).foregroundStyle(Palette.inkMuted)
       }
       .padding(.horizontal, Space.s4)
       .padding(.top, Space.s5)

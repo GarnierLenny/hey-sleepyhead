@@ -8,14 +8,27 @@ import UIKit
 struct LoopingClip: UIViewRepresentable {
   let url: URL
   var muted = false
+  /// Off while it isn't on screen: the morning viewer keeps its neighbours ready, paused.
+  var playing = true
+  /// Seconds into the clip, 20 times a second while it plays: the bubble types along.
+  var onTime: (@MainActor (TimeInterval) -> Void)? = nil
+  /// Rounded corners, drawn by the video layer itself.
+  var cornerRadius: CGFloat = 0
+  /// The app may play sound in the background (the alarm needs it): a clip must not, so it pauses when the app leaves
+  /// the screen and plays again when it's back.
+  @Environment(\.scenePhase) private var scenePhase
 
   func makeUIView(context: Context) -> PlayerView {
     let view = PlayerView()
-    view.play(url, muted: muted)
+    view.layer.cornerRadius = cornerRadius
+    view.layer.cornerCurve = .continuous
+    view.layer.masksToBounds = cornerRadius > 0
+    view.play(url, muted: muted, onTime: onTime)
+    view.set(muted: muted, playing: playing && scenePhase != .background)
     return view
   }
 
-  func updateUIView(_ view: PlayerView, context: Context) {}
+  func updateUIView(_ view: PlayerView, context: Context) { view.set(muted: muted, playing: playing && scenePhase != .background) }
 
   static func dismantleUIView(_ view: PlayerView, coordinator: ()) { view.stop() }
 
@@ -23,19 +36,32 @@ struct LoopingClip: UIViewRepresentable {
     override static var layerClass: AnyClass { AVPlayerLayer.self }
     private let player = AVQueuePlayer()
     private var looper: AVPlayerLooper?
+    private var clock: Any?
 
-    func play(_ url: URL, muted: Bool) {
+    func play(_ url: URL, muted: Bool, onTime: (@MainActor (TimeInterval) -> Void)? = nil) {
       guard let layer = layer as? AVPlayerLayer else { return }
       layer.player = player
       layer.videoGravity = .resizeAspectFill
       looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+      if let onTime {
+        clock = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 20), queue: .main) { time in
+          MainActor.assumeIsolated { onTime(time.seconds) }
+        }
+      }
       player.isMuted = muted
       player.play()
     }
 
     func stop() {
       player.pause()
+      if let clock { player.removeTimeObserver(clock) }
+      clock = nil
       looper = nil
+    }
+
+    func set(muted: Bool, playing: Bool) {
+      player.isMuted = muted
+      if playing { player.play() } else { player.pause() }
     }
   }
 }
@@ -44,18 +70,23 @@ struct ReplyView: View {
   let model: AppModel
   @State private var camera = ReplyCamera()
   @State private var sending = false
+  /// Handed to the upload: the screen stays and says how it's going.
   @State private var sent: URL?
+  /// Where the preview is in the clip, so the typing replays in step.
+  @State private var time: TimeInterval?
+  @State private var strength = Scrim.lightest
+  @State private var saved = false
   @State private var problem: String?
   @State private var brightnessBefore: CGFloat?
   /// This morning's alarm has a sentence to type: then the camera films the typing instead of a hello.
   @State private var gate: Gate?
   /// Every keystroke, once the sentence is typed.
   @State private var strokes: [Captions.Stroke]?
-  /// The clip with the typing drawn on it, or `failed` when that couldn't be done (then the plain clip is sent).
+  /// The clip, made small enough to send while the peak plays, or `failed` (then it's done when sending).
   @State private var captioned: URL?
   @State private var captionFailed = false
-  /// The peak ("You're up.") has had its moment; the clip comes next.
-  @State private var seenPeak = false
+  /// The mission is done: for a moment its screen stays, with Complete! and confetti, before the clip.
+  @State private var celebrating = false
   /// The you're-up screen showed: one success tap.
   @State private var peaked = false
   @Environment(\.dismiss) private var dismiss
@@ -75,40 +106,49 @@ struct ReplyView: View {
 
   var body: some View {
     ZStack {
-      if let sent {
-        SentView(clip: sent, name: name) { close() }.transition(.step)
-      } else if let gate, strokes == nil {
+      if let gate, strokes == nil || celebrating {
         Group {
           if gate.isDare {
-            DareView(name: name, camera: camera, gate: gate, done: { typed([]) }, close: close)
+            DareView(
+              name: name, camera: camera, gate: gate,
+              start: { camera.record(playing: nil, limit: DareView.maxSeconds) }, done: { typed([]) }, close: close)
           } else {
-            TypeItView(name: name, camera: camera, gate: gate, typed: typed, close: close)
+            TypeItView(
+              name: name, camera: camera, gate: gate,
+              start: { camera.record(playing: nil, limit: TypeItView.maxSeconds) }, typed: typed, close: close)
           }
         }
         .environment(\.colorScheme, .light)
+        .allowsHitTesting(!celebrating)
+        .overlay {
+          if celebrating { MissionDone(streak: Streak.count(model.replies.map(\.created) + [.now])).transition(.opacity) }
+        }
         .transition(.step)
-      } else if gate != nil, clip == nil || !seenPeak {
+      } else if gate != nil, clip == nil {
+        // No clip to show (no camera, or still saving it): the alarm is over all the same.
         upScreen.transition(.step)
       } else {
         // Warm white in both themes: at full brightness this surround is the light for your face.
         cameraScreen.environment(\.colorScheme, .light).transition(.step)
       }
     }
-    .animation(.settle, value: sent)
     .animation(.settle, value: strokes)
+    .animation(.settle, value: celebrating)
     .animation(.settle, value: clip)
     .task {
       await camera.prepare()
-      // With a sentence to type or a dare, filming starts by itself. The screen says so in red.
-      if let gate, camera.phase == .idle {
-        camera.record(playing: voice, limit: gate.isDare ? DareView.maxSeconds : TypeItView.maxSeconds)
-      }
+      // A mission: the voice keeps ringing until the filming ends. Filming waits for "I'm ready" (then says so in red).
+      if gate != nil, camera.phase == .idle { camera.ring(voice) }
     }
     .task(id: "\(clip?.path ?? "")|\(strokes != nil)") { await caption() }
-    .onAppear { light(true) }
+    .onAppear {
+      light(true)
+      NightWatch.shared.quiet()
+    }
     .onDisappear {
       camera.shutDown()
       light(false)
+      NightWatch.shared.resume()  // closed with the mission undone: the morning goes on
     }
   }
 
@@ -118,19 +158,31 @@ struct ReplyView: View {
     dismiss()
   }
 
+  /// Your morning as it shows over the clip: what you typed (and how) or the dare you did.
+  private func card(for clip: URL) -> MorningCard {
+    MorningCard(
+      id: clip.deletingPathExtension().lastPathComponent, say: gate?.say, dare: gate?.isDare == true,
+      strokes: gate == nil ? nil : strokes ?? [], reaction: nil, date: .now, zone: .current)
+  }
+
   /// The sentence is typed (or the dare done, with no keystrokes): the alarm is over, whatever happens to the clip.
   private func typed(_ strokes: [Captions.Stroke]) {
     self.strokes = strokes
+    celebrating = true
     if camera.phase == .recording { camera.stop() }
     Task { await model.gateTyped() }
+    // Its moment, then the clip (it's saved by then; if not, the up screen waits for it).
+    Task {
+      try? await Task.sleep(for: .seconds(1.6))
+      celebrating = false
+    }
   }
 
-  /// Draws what was typed onto the clip, once both exist.
+  /// Gets the clip ready to send once it's filmed and typed. The words travel as keystrokes, not in the picture.
   private func caption() async {
-    guard let clip, let strokes, let gate, captioned == nil, !captionFailed else { return }
+    guard let clip, strokes != nil, gate != nil, captioned == nil, !captionFailed else { return }
     do {
-      let header = gate.isDare ? "\(name)'s dare: “\(gate.say)”" : "\(name): type “\(gate.say)”"
-      captioned = try await ReplyCamera.export(clip, captions: Captions(header: header, strokes: strokes))
+      captioned = try await ReplyCamera.export(clip)
     } catch {
       captionFailed = true
     }
@@ -182,8 +234,6 @@ struct ReplyView: View {
           Text("Saving your clip…").font(.bodyStrong)
         }
         .frame(maxWidth: .infinity, minHeight: 56)
-      } else if clip != nil {
-        Button("See your clip") { seenPeak = true }.buttonStyle(LipButtonStyle())
       } else {
         Button("Done") { close() }.buttonStyle(LipButtonStyle())
       }
@@ -221,6 +271,8 @@ struct ReplyView: View {
       controls.padding(.top, 14)
     }
     .animation(.settle, value: camera.phase)
+    .animation(.settle, value: sent)
+    .animation(.settle, value: model.sending)
     .padding(.horizontal, 20)
     .padding(.top, 8)
     .padding(.bottom, 16)
@@ -228,7 +280,14 @@ struct ReplyView: View {
   }
 
   private var title: String {
-    switch camera.phase {
+    if sent != nil {
+      return switch model.sending {
+      case .sent: "Sent to \(name)."
+      case .failed: "It didn't send."
+      default: "Sending to \(name)…"
+      }
+    }
+    return switch camera.phase {
     case .done: "Send it to \(name)?"
     case .failed: "Can't film right now."
     default: "Say good morning to \(name)."
@@ -266,12 +325,42 @@ struct ReplyView: View {
 
   @ViewBuilder private var preview: some View {
     if case .done(let movie) = camera.phase {
-      // The whole clip, uncropped: what they will see, captions included.
-      LoopingClip(url: captioned ?? movie)
-        .id(captioned ?? movie)
+      // The whole clip, uncropped: what they will see, with the dare or the typing, the time and the wordmark.
+      let clip = captioned ?? movie
+      let card = card(for: clip)
+      LoopingClip(url: clip, onTime: { time = $0 }, cornerRadius: Radius.lg)
+        .id(clip)
         .aspectRatio(9 / 16, contentMode: .fit)
+        .overlay { MorningScrim(strength: strength) }
+        .overlay(alignment: .bottomLeading) {
+          VStack(alignment: .leading, spacing: Space.s2) {
+            if let words = card.words {
+              MorningWords(say: words, dare: card.dare, typed: card.typed(at: time), final: card.strokes?.last?.text)
+            }
+            MorningSignature(day: card.time)
+          }
+          .padding(Space.s4)
+        }
+        .overlay(alignment: .topTrailing) {
+          Button {
+            Task { if await SignedMorning.save(clip, card: card) { withAnimation(.settle) { saved = true } } }
+          } label: {
+            Image(systemName: saved ? "checkmark" : "arrow.down.to.line")
+              .font(.system(size: 15, weight: .bold))
+              .foregroundStyle(.white)
+              .contentTransition(.symbolEffect(.replace))
+              .frame(width: 36, height: 36)
+              .background(.black.opacity(0.4), in: Circle())
+              .frame(width: 44, height: 44)
+          }
+          .buttonStyle(Pressable())
+          .sensoryFeedback(.success, trigger: saved)
+          .accessibilityLabel(saved ? "Saved to Photos" : "Save to Photos")
+          .padding(Space.s2)
+        }
         .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: clip) { strength = await Scrim.measure(clip) }
     } else {
       ZStack(alignment: .topLeading) {
         if camera.hasCamera { CameraPreview(session: camera.session) } else { CameraStandIn() }
@@ -308,35 +397,44 @@ struct ReplyView: View {
       }
       .frame(maxWidth: .infinity)
     case .done(let movie):
+      let failed: String? = if sent != nil, case .failed(let why) = model.sending { why } else { nil }
       VStack(spacing: 12) {
-        if let problem {
-          ErrorLine("\(problem) Your clip is still here.")
+        if let why = problem.map({ "\($0) Your clip is still here." }) ?? failed {
+          ErrorLine(why)
         } else {
-          Text(
-            gate == nil
-              ? "Only \(name) sees it. Nothing is posted unless you post it."
-              : "The alarm is over for good. Send \(name) the proof? Only \(name) sees it."
-          )
-          .font(.subheadline)
-          .foregroundStyle(Palette.secondary)
-          .multilineTextAlignment(.center)
-          .frame(maxWidth: .infinity)
+          Text(lead)
+            .lineLimit(2, reservesSpace: true)  // one line or two, the clip above never moves
+            .font(.subheadline)
+            .foregroundStyle(Palette.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .contentTransition(.opacity)
         }
-        Button {
-          send(movie)
-        } label: {
-          Label(sending ? "Sending…" : problem == nil ? "Send to \(name)" : "Send again", systemImage: "video.fill")
+        if sent == nil {
+          Button {
+            send(movie)
+          } label: {
+            Label(sending ? "Sending…" : problem == nil ? "Send to \(name)" : "Send again", systemImage: "video.fill")
+          }
+          .buttonStyle(LipButtonStyle(kind: .sunrise))
+          .disabled(sending || captioning)
+        } else if failed != nil {
+          Button(action: model.retrySend) { Label("Send again", systemImage: "video.fill") }
+            .buttonStyle(LipButtonStyle(kind: .sunrise))
+        } else {
+          // Sending goes on without the app: you can go now.
+          Button("Done", action: close).buttonStyle(LipButtonStyle())
         }
-        .buttonStyle(LipButtonStyle(kind: .sunrise))
-        .disabled(sending || captioning)
         Button(gate == nil ? "Retake" : "Don't send") {
           problem = nil
           // A typed sentence can't be retaken: the other way out is not sending it.
           if gate == nil { camera.retake() } else { close() }
         }
         .buttonStyle(LipButtonStyle(kind: .ghost))
-        .disabled(sending)
+        .disabled(sending || sent != nil)
+        .opacity(sent == nil ? 1 : 0)  // gone once sent, its room kept so nothing moves
       }
+      .sensoryFeedback(.success, trigger: model.sending == .sent)
     case .failed(let message):
       VStack(spacing: 12) {
         ErrorLine(message)
@@ -349,6 +447,13 @@ struct ReplyView: View {
     }
   }
 
+  private var lead: String {
+    if sent != nil { return model.sending == .sent ? "Now go be awake." : "You can go: it keeps sending." }
+    return gate == nil
+      ? "Only \(name) sees it. Nothing is posted unless you post it."
+      : "The alarm is over for good. Send \(name) the proof? Only \(name) sees it."
+  }
+
   private func send(_ movie: URL) {
     sending = true
     problem = nil
@@ -356,7 +461,8 @@ struct ReplyView: View {
       do {
         let clip: URL
         if let captioned { clip = captioned } else { clip = try await ReplyCamera.export(movie) }
-        try await model.sendReply(clip: clip)
+        // Sent at once on screen; the upload carries on behind it, even with the app closed.
+        model.sendInBackground(clip: clip, strokes: gate == nil ? nil : strokes ?? [])
         // The camera is done: letting go of the microphone lets the "sent" tap be felt.
         camera.shutDown()
         try? AVAudioSession.sharedInstance().setCategory(.playback)
@@ -370,48 +476,41 @@ struct ReplyView: View {
   }
 }
 
-// MARK: The ending: done first, posting second
+// MARK: The mission's done
 
-struct SentView: View {
-  let clip: URL
-  let name: String
-  let done: () -> Void
-  @State private var saved = false
+/// Over the mission's own screen for a moment: Complete!, the streak, confetti falling. Then the clip.
+private struct MissionDone: View {
+  let streak: Int
+  @State private var shown = false
 
   var body: some View {
-    Screen {
-      HStack(spacing: 12) {
-        CheckBadge(size: 40).accessibilityHidden(true)
-        Display("Sent to \(name).", size: 34)
-      }
-      .padding(.top, 20)
-      Lead("Now go be awake.").padding(.top, 8)
-
-      LoopingClip(url: clip, muted: true)
-        .aspectRatio(9 / 16, contentMode: .fit)
-        .frame(maxHeight: 400)
-        .clipShape(RoundedRectangle(cornerRadius: 26))
-        .frame(maxWidth: .infinity)
-        .padding(.top, 18)
-        .accessibilityLabel("Your reply")
-
-      HStack(spacing: 10) {
-        Button {
-          UISaveVideoAtPathToSavedPhotosAlbum(clip.path, nil, nil, nil)
-          withAnimation(.settle) { saved = true }
-        } label: {
-          Label(saved ? "Saved" : "Save", systemImage: saved ? "checkmark" : "arrow.down.to.line")
-            .contentTransition(.symbolEffect(.replace))
+    ZStack {
+      Confetti(colors: [Palette.mint, Palette.yolk, Palette.blush, Palette.sky, Palette.violet]).ignoresSafeArea()
+      VStack(spacing: Space.s3) {
+        Label("Complete!", systemImage: "checkmark")
+          .font(.system(size: 28, weight: .heavy, design: .rounded))
+          .foregroundStyle(Palette.onMint)
+          .padding(.horizontal, Space.s6)
+          .frame(height: 64)
+          .lipped(Capsule(), fill: Palette.mint, lip: Palette.mintLip)
+          .pop()
+        if streak >= 2 {
+          HStack(spacing: Space.s1) {
+            Image(systemName: "flame.fill").foregroundStyle(Palette.yolk)
+            Text("\(streak) mornings in a row")
+          }
+          .font(.bodyStrong)
+          .foregroundStyle(DaySky.ink)
+          .padding(.horizontal, Space.s4)
+          .frame(height: 40)
+          .background(.white, in: Capsule())
+          .enter(1)
         }
-        .buttonStyle(PillStyle(prominent: false))
-        .sensoryFeedback(.tick, trigger: saved)
-        ShareLink(item: clip) { Label("Post", systemImage: "square.and.arrow.up") }
-          .buttonStyle(PillStyle(prominent: false))
       }
-      .padding(.top, 16)
-    } footer: {
-      Button("Done", action: done).buttonStyle(PillStyle())
     }
+    .onAppear { shown = true }
+    .sensoryFeedback(.success, trigger: shown)
+    .accessibilityElement(children: .combine)
   }
 }
 
@@ -423,25 +522,35 @@ struct ClipView: View {
   let repliedAt: Date?
   /// My own morning, my face: then the words are about me.
   var mine = false
+  /// The morning it is: its words over the clip, and the signed copy.
+  var reply: ReplyRef? = nil
   /// Closes the clip and opens the recorder.
   let recordNow: () -> Void
   @State private var saved = false
+  @State private var time: TimeInterval?
+  @State private var strength = Scrim.lightest
+  @State private var reacting = false
+  private let model = AppModel.shared
+
+  /// With the reaction as it is now, so Save and Share carry it.
+  private var card: MorningCard? {
+    guard let reply else { return nil }
+    return reply.card(zone: mine ? .current : partner.timeZone, reaction: model.replies.first { $0.id == reply.id }?.reaction)
+  }
+  /// "tomorrow", "today", "Monday": their next morning with a wake-up time.
+  private var nextDay: String? {
+    partner.nextMorning.map { $0.name == "Today" || $0.name == "Tomorrow" ? $0.name.lowercased() : $0.name }
+  }
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
     let name = partner.name
     ZStack {
       Color.black.ignoresSafeArea()
-      LoopingClip(url: url)
+      LoopingClip(url: url) { time = $0 }
         .ignoresSafeArea()
         .accessibilityLabel("\(name)'s reply")
-      LinearGradient(
-        stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .clear, location: 0.28),
-                .init(color: .clear, location: 0.6), .init(color: .black.opacity(0.7), location: 1)],
-        startPoint: .top, endPoint: .bottom
-      )
-      .ignoresSafeArea()
-      .allowsHitTesting(false)
+      MorningScrim(strength: strength).ignoresSafeArea()
 
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 12) {
@@ -472,25 +581,35 @@ struct ClipView: View {
           Spacer()
         }
         Spacer()
+        // Their words with the reaction on the corner (an older clip has its words in the picture already).
+        if let reply, let card {
+          MorningReactWords(model: model, reply: reply, name: name, card: card, time: time, reacting: $reacting)
+            .padding(.bottom, Space.s4)
+        }
         HStack(spacing: 10) {
           Button {
-            UISaveVideoAtPathToSavedPhotosAlbum(url.path, nil, nil, nil)
-            withAnimation(.settle) { saved = true }
+            Task { if await SignedMorning.save(url, card: card) { withAnimation(.settle) { saved = true } } }
           } label: {
             Label(saved ? "Saved" : "Save", systemImage: saved ? "checkmark" : "arrow.down.to.line")
               .contentTransition(.symbolEffect(.replace))
               .frame(maxWidth: .infinity, minHeight: 48)
           }
           .sensoryFeedback(.tick, trigger: saved)
-          ShareLink(item: url) {
-            Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 48)
+          if let card {
+            ShareLink(item: SignedMorning(clip: url, card: card), preview: SharePreview("A morning", image: Image("HeyIcon"))) {
+              Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 48)
+            }
+          } else {
+            ShareLink(item: url) {
+              Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 48)
+            }
           }
         }
         .font(.body.weight(.semibold))
         .foregroundStyle(.white)
         .buttonStyle(GlassPill())
         Button(action: recordNow) {
-          Label("Your turn: wake \(name) tomorrow", systemImage: "mic.fill")
+          Label(nextDay.map { "Set \(name)'s alarm for \($0)" } ?? "Set \(name)'s next alarm", systemImage: "alarm.fill")
             .font(.body.weight(.semibold))
             .foregroundStyle(Color(hex: 0x17132A))
             .frame(maxWidth: .infinity, minHeight: 56)
@@ -504,6 +623,7 @@ struct ClipView: View {
       .padding(.bottom, 12)
     }
     .preferredColorScheme(.dark)
+    .task { strength = await Scrim.measure(url) }
   }
 }
 
@@ -511,8 +631,9 @@ struct ClipView: View {
 struct GlassPill: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
-      .background(.white.opacity(configuration.isPressed ? 0.3 : 0.2), in: Capsule())
-      .scaleEffect(configuration.isPressed ? Motion.shrink : 1)
-      .animation(.press, value: configuration.isPressed)
+      .animation(.press) {
+        $0.background(.white.opacity(configuration.isPressed ? 0.3 : 0.2), in: Capsule())
+          .scaleEffect(configuration.isPressed ? Motion.shrink : 1)
+      }
   }
 }

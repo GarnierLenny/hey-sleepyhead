@@ -286,27 +286,6 @@ struct PlusSheet: View {
   }
 }
 
-/// Their reaction to your morning, the morning it arrives.
-struct ReactionCard: View {
-  let emoji: String
-  let from: String
-  let dare: Bool
-
-  var body: some View {
-    HStack(spacing: Space.s4) {
-      Text(emoji).font(.system(size: 44)).frame(width: 80, height: 80).background(Palette.yolk, in: Circle()).pop()
-      VStack(alignment: .leading, spacing: 2) {
-        Text(Reaction.name(emoji)).font(.titleText).foregroundStyle(Palette.ink)
-        Text("\(from)'s reaction to your \(dare ? "dare" : "morning")").font(.detail).foregroundStyle(Palette.inkMuted)
-      }
-      Spacer(minLength: 0)
-    }
-    .padding(Space.s6)
-    .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(Palette.line, lineWidth: 2))
-    .accessibilityElement(children: .combine)
-  }
-}
-
 /// A reaction pinned to a morning's corner.
 struct ReactionBadge: View {
   let emoji: String

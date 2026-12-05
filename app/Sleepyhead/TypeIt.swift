@@ -1,13 +1,15 @@
 import SwiftUI
 
 /// The sentence your person wrote, typed to end the alarm, while the front camera films the attempt. Filming is
-/// always announced in red, and the clip only leaves the phone if you choose to send it. What you type is drawn on
-/// the clip afterwards (Captions), typos included. Their sentence fills in as you type; with the keyboard down, the
-/// camera takes the room.
+/// always announced in red, and the clip only leaves the phone if you choose to send it. What you type goes with the
+/// clip as keystrokes (Captions) and is replayed over it, typos included. Their sentence fills in as you type; with
+/// the keyboard down, the camera takes the room.
 struct TypeItView: View {
   let name: String
   let camera: ReplyCamera
   let gate: Gate
+  /// "I'm ready": filming starts.
+  let start: () -> Void
   /// The sentence is typed: hands over every keystroke, for the captions.
   let typed: ([Captions.Stroke]) -> Void
   let close: () -> Void
@@ -17,42 +19,56 @@ struct TypeItView: View {
 
   @State private var text = ""
   @State private var strokes: [Captions.Stroke] = []
+  /// "I'm ready" tapped: the sentence is read, filming and typing start.
+  @State private var started = false
+  /// Typed right: nothing more to type while its moment plays.
+  @State private var complete = false
   @FocusState private var focused: Bool
 
-  /// How much of their sentence is typed right so far, read loosely (case doesn't matter).
-  private var matched: Int {
-    zip(text.lowercased(), gate.say.lowercased()).prefix { $0 == $1 }.count
+  /// Their sentence as you type it: each letter lights up when it's right, turns red when it isn't, by the same rules
+  /// as the check (capitals, accents, spaces and punctuation don't count), and stays faint until you get there.
+  private var sentence: AttributedString {
+    var out = AttributedString()
+    for (character, mark) in zip(gate.say, Sentence.progress(text, gate.say)) {
+      var piece = AttributedString(String(character))
+      switch mark {
+      case .right, .ignored: piece.foregroundColor = Palette.ink
+      case .wrong:
+        piece.foregroundColor = Color(hex: 0xC4271D)
+        piece.backgroundColor = Color(hex: 0xFDE2E0)
+      case nil: piece.foregroundColor = Palette.inkFaint
+      }
+      out += piece
+    }
+    return out
   }
 
   var body: some View {
-    let letters = Array(gate.say)
     VStack(alignment: .leading, spacing: 0) {
-      MorningHeader(name: name, camera: camera, done: "Filmed. Keep typing.", close: close)
+      MorningHeader(name: name, camera: camera, done: complete ? "Filmed" : "Filmed. Keep typing.", idle: "Not filming yet", close: close)
       preview.padding(.top, Space.s4)
-      Eyebrow("Type what \(name) wrote").padding(.top, Space.s6)
-      Text("\(String(letters.prefix(matched)))\(Text(String(letters.dropFirst(matched))).foregroundStyle(Palette.inkFaint))")
-        .font(.titleText)
-        .foregroundStyle(Palette.ink)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.top, Space.s2)
-        .accessibilityLabel("Type what \(name) wrote: \(gate.say)")
-      TextField("Start typing…", text: $text)
-        .focused($focused)
-        .autocorrectionDisabled()  // no help from the keyboard: the struggle is the point
-        .textInputAutocapitalization(.never)
-        .submitLabel(.done)
-        .onSubmit { focused = true }
-        .field(focused: focused)
-        .padding(.top, Space.s4)
-      if !focused {
+      Eyebrow(started ? "Type what \(name) wrote" : "\(name) wants you to type").padding(.top, Space.s6)
+      if started {
+        typing()
+      } else {
+        Text(gate.say)
+          .font(.titleText)
+          .foregroundStyle(Palette.ink)
+          .fixedSize(horizontal: false, vertical: true)
+          .padding(.top, Space.s2)
         Button {
-          focused = true
+          started = true
+          start()
         } label: {
-          Label("Keep typing", systemImage: "keyboard")
+          Label("I'm ready", systemImage: "video.fill")
         }
-        .buttonStyle(LipButtonStyle())
-        .padding(.top, Space.s4)
-        .transition(.step)
+        .buttonStyle(LipButtonStyle(kind: .sunrise))
+        .padding(.top, Space.s6)
+        Text("Filming starts when you tap.")
+          .font(.bodyStrong)
+          .foregroundStyle(Palette.inkMuted)
+          .frame(maxWidth: .infinity)
+          .padding(.top, Space.s3)
       }
     }
     .padding(.horizontal, Space.gutter)
@@ -60,17 +76,47 @@ struct TypeItView: View {
     .padding(.bottom, Space.s3)
     .background(Palette.surface)
     .animation(.settle, value: focused)
+    .animation(.settle, value: started)
     .onChange(of: text) { _, now in
       strokes.append(Captions.Stroke(at: Date.now.timeIntervalSince(camera.startedAt ?? .now), text: now))
       if Gate.matches(now, gate.say) {
+        complete = true
         focused = false
         typed(strokes)
       }
     }
-    .task {
-      // The cover is still sliding in: asking for the keyboard too early gets ignored.
-      try? await Task.sleep(for: .milliseconds(350))
-      focused = true
+  }
+
+  /// Their sentence filling in as you type, the field, and Keep typing when the keyboard is down.
+  @ViewBuilder private func typing() -> some View {
+    Text(sentence)
+      .font(.titleText)
+      .foregroundStyle(Palette.ink)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.top, Space.s2)
+      .accessibilityLabel("Type what \(name) wrote: \(gate.say)")
+    TextField("Start typing…", text: $text)
+      .focused($focused)
+      .autocorrectionDisabled()  // no help from the keyboard: the struggle is the point
+      .textInputAutocapitalization(.never)
+      .submitLabel(.done)
+      .onSubmit { focused = true }
+      .field(focused: focused)
+      .padding(.top, Space.s4)
+      .task {
+        // Just appeared: asking for the keyboard in the same moment gets ignored.
+        try? await Task.sleep(for: .milliseconds(100))
+        focused = true
+      }
+    if !focused && !complete {
+      Button {
+        focused = true
+      } label: {
+        Label("Keep typing", systemImage: "keyboard")
+      }
+      .buttonStyle(LipButtonStyle())
+      .padding(.top, Space.s4)
+      .transition(.step)
     }
   }
 
@@ -91,6 +137,8 @@ struct DareView: View {
   let name: String
   let camera: ReplyCamera
   let gate: Gate
+  /// "I'm ready": filming starts.
+  let start: () -> Void
   let done: () -> Void
   let close: () -> Void
 
@@ -109,7 +157,7 @@ struct DareView: View {
       .ignoresSafeArea()
       .allowsHitTesting(false)
       VStack(alignment: .leading, spacing: 0) {
-        MorningHeader(name: name, camera: camera, done: "Filmed", dark: true, close: close)
+        MorningHeader(name: name, camera: camera, done: "Filmed", idle: "Not filming yet", dark: true, close: close)
         Eyebrow("\(name) dares you to", color: .white.opacity(0.8)).padding(.top, Space.s6)
         Text(gate.say)
           .font(.display)
@@ -127,14 +175,20 @@ struct DareView: View {
     .environment(\.colorScheme, .dark)
   }
 
-  /// A sunrise ring filling for 8 seconds, then "I did it". Without a camera, it's on trust from the start.
+  /// "I'm ready", then a sunrise ring filling for 8 seconds, then "I did it". Without a camera, it's on trust.
   private var finish: some View {
     TimelineView(.periodic(from: .now, by: 0.25)) { context in
       let filmed = context.date.timeIntervalSince(camera.startedAt ?? context.date)
       let left = Int((Self.minSeconds - filmed).rounded(.up))
-      let counting = camera.phase == .idle || (camera.phase == .recording && left > 0)
+      let counting = camera.phase == .recording && left > 0
       VStack(spacing: Space.s3) {
-        if counting {
+        if camera.phase == .idle {
+          Button(action: start) {
+            Label("I'm ready", systemImage: "video.fill")
+          }
+          .buttonStyle(LipButtonStyle(kind: .sunrise))
+          Text("Filming starts when you tap.").font(.bodyStrong).foregroundStyle(.white.opacity(0.8))
+        } else if counting {
           ZStack {
             Circle().stroke(.white.opacity(0.25), lineWidth: 10)
             Circle()
@@ -157,6 +211,7 @@ struct DareView: View {
         }
       }
       .animation(.settle, value: counting)
+      .animation(.settle, value: camera.phase)
       .accessibilityElement(children: .contain)
     }
   }
@@ -167,6 +222,7 @@ struct MorningHeader: View {
   let name: String
   let camera: ReplyCamera
   var done = "Filmed"
+  var idle = "Getting the camera ready…"
   var dark = false
   let close: () -> Void
 
@@ -191,7 +247,7 @@ struct MorningHeader: View {
         case .failed:
           Text("Not filming").foregroundStyle(dark ? .white.opacity(0.75) : Palette.inkMuted)
         case .idle:
-          Text("Getting the camera ready…").foregroundStyle(dark ? .white.opacity(0.75) : Palette.inkMuted)
+          Text(idle).foregroundStyle(dark ? .white.opacity(0.75) : Palette.inkMuted)
         }
       }
       .font(.detail)

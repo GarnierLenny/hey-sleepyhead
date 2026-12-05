@@ -25,7 +25,7 @@ final class AppModel {
   /// then straight to recording; their alarm permission comes after their first recording. They never pay.
   // From 1.0.2 the onboarding asks permissions and the paywall before pairing, and the wake-up time on Home:
   // after pairing, a starter only has the invite left. wakeTime and alarms remain for setups begun on 1.0.
-  enum SetupStep: String { case wakeTime, alarms, invite, done }
+  enum SetupStep: String { case wakeTime, alarms, invite, face, done }
   // An app set up before these steps existed has no stored step: it is done.
   private(set) var setup = SetupStep(rawValue: UserDefaults.standard.string(forKey: "setupStep") ?? "") ?? .done
   private(set) var startedThePair = UserDefaults.standard.object(forKey: "startedThePair") as? Bool ?? true
@@ -95,6 +95,54 @@ final class AppModel {
   private(set) var hasReplied = false
   private(set) var hasLastVoice = false
   private(set) var replyThumbnail: UIImage?
+  /// Face photos by version ("photo:ab12cd34"): fetched once a launch, again when one changes.
+  private var facePhotos: [String: UIImage] = [:]
+  /// The face picked in first run, before there's a pair to send it to.
+  var pendingFace: Face?
+
+  /// Their face: the one they picked, else the first frame of their latest morning, else none (their initial).
+  var partnerFace: Face? { face(of: state?.partner) ?? replyThumbnail.map(Face.photo) }
+  var myFace: Face? { face(of: state?.me) ?? pendingFace }
+
+  private func face(of person: Person?) -> Face? {
+    guard let face = person?.face else { return nil }
+    return face.hasPrefix("photo:") ? facePhotos[face].map(Face.photo) : .emoji(face)
+  }
+
+  /// Fetches the photos behind faces this phone hasn't seen yet.
+  private func loadFaces(token: String) async {
+    for (person, who) in [(state?.me, "me"), (state?.partner, "partner")] {
+      guard let face = person?.face, face.hasPrefix("photo:"), facePhotos[face] == nil,
+        let data = try? await Api.request("GET", "face", token: token, query: ["of": who]), let image = UIImage(data: data)
+      else { continue }
+      facePhotos[face] = image
+    }
+  }
+
+  /// Your face from now on: a photo, an emoji, or nil for your initial. Before the pair exists, it waits.
+  func setFace(_ face: Face?) async {
+    guard let token else {
+      pendingFace = face
+      return
+    }
+    do {
+      switch face {
+      case .photo(let image):
+        let square = Face.square(image)
+        guard let jpeg = square.jpegData(compressionQuality: 0.8) else { return }
+        let sent: [String: String] = try Api.decode(try await Api.request("POST", "face", token: token, body: jpeg, contentType: "image/jpeg"))
+        if let version = sent["face"] { facePhotos[version] = square }  // no need to fetch back what we just sent
+      case .emoji(let emoji):
+        _ = try await Api.request("PUT", "me", token: token, json: ["face": emoji])
+      case nil:
+        _ = try await Api.request("PUT", "me", token: token, json: ["face": NSNull()])
+      }
+      pendingFace = nil
+      await refresh()
+    } catch {
+      self.error = error.localizedDescription
+    }
+  }
   private var thumbnailFor: String?
   /// Every reply sent to me, newest first: the wall of mornings.
   private(set) var replies: [ReplyRef] = []
@@ -137,8 +185,10 @@ final class AppModel {
       startedThePair = code == nil
       defaults.set(startedThePair, forKey: "startedThePair")
       error = nil
-      advance(to: startedThePair ? .invite : .done)
+      // Whoever joins with a code picks a face now; whoever started picked one after their name.
+      advance(to: startedThePair ? .invite : .face)
       await refresh()
+      if pendingFace != nil { await setFace(pendingFace) }
     } catch {
       self.error = error.localizedDescription
     }
@@ -151,8 +201,12 @@ final class AppModel {
       self.state = state
       error = nil
       // Playing the other side of a test pair: this phone's alarms are yours, so they're left alone.
-      if state.partner != nil, !playingThem { await Scheduler.sync(state: state, token: token) }
+      if state.partner != nil, !playingThem {
+        await Scheduler.sync(state: state, token: token)
+        Notices.recordReminder(partner: state.partner, sent: state.sent)
+      }
       await loadReplies(token: token, latest: state.reply)
+      await loadFaces(token: token)
     } catch let e as ApiError where e.code == "unauthorized" {
       forget()  // the pair was deleted from the other phone
     } catch {
@@ -229,18 +283,57 @@ final class AppModel {
     await refresh()
   }
 
-  /// Sends the reply clip to whoever recorded the voice that last rang here.
-  func sendReply(clip: URL) async throws {
-    guard let token, let alarmID = defaults.string(forKey: Keys.lastVoiceAlarm) else { throw ApiError(code: "not_found") }
+  /// Where the morning's clip is on its way: the sent screen shows it, and a failure stays until it's sent.
+  enum Sending: Equatable { case idle, sending, sent, failed(String) }
+  private(set) var sending = Sending.idle
+  private var toSend: (clip: URL, strokes: [Captions.Stroke]?)?
+
+  /// Hands the clip to iOS's background upload (ReplyUploader), with its keystrokes (none for a dare, nil for a
+  /// plain hello): the app replays the typing over the clip. The sent screen shows at once; this says how it went.
+  func sendInBackground(clip: URL, strokes: [Captions.Stroke]?) {
+    toSend = (clip, strokes)
+    guard let token, let alarmID = defaults.string(forKey: Keys.lastVoiceAlarm) else {
+      sending = .failed(ApiError(code: "not_found").localizedDescription)
+      return
+    }
+    // iOS reads the clip from here, even with the app suspended: it stays until the upload ends.
+    let file = Self.outbox(alarmID)
+    do {
+      try? FileManager.default.removeItem(at: file)
+      try FileManager.default.copyItem(at: clip, to: file)
+    } catch {
+      sending = .failed(ApiError(code: "empty_recording").localizedDescription)
+      return
+    }
     var req = URLRequest(url: Api.base.appending(path: "reply").query(["alarmId": alarmID]))
     req.httpMethod = "POST"
-    req.httpBody = try Data(contentsOf: clip)
     req.setValue("video/mp4", forHTTPHeaderField: "content-type")
     req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
-    try await upload(req)
+    if let strokes, let header = Captions.header(strokes) { req.setValue(header, forHTTPHeaderField: "x-strokes") }
+    sending = .sending
+    ReplyUploader.shared.send(req, file: file, alarmID: alarmID)
+  }
+
+  func retrySend() {
+    guard let toSend else { return }
+    sendInBackground(clip: toSend.clip, strokes: toSend.strokes)
+  }
+
+  /// iOS says how the upload went, maybe after waking the app for it.
+  /// ponytail: a failure after the app was relaunched is only logged (toSend is gone); persist toSend if it happens.
+  func uploadFinished(alarmID: String, problem: String?) {
+    try? FileManager.default.removeItem(at: Self.outbox(alarmID))
+    if let problem {
+      if toSend != nil { sending = .failed(ApiError(code: problem).localizedDescription) }
+      return
+    }
     defaults.set(alarmID, forKey: Keys.repliedAlarm)
+    sending = .sent
+    toSend = nil
     reloadLocal()
   }
+
+  private static func outbox(_ alarmID: String) -> URL { URL.cachesDirectory.appending(path: "outbox-\(alarmID).mp4") }
 
   func downloadReply(_ reply: ReplyRef) async throws -> URL {
     let file = URL.cachesDirectory.appending(path: "reply-\(reply.id.prefix(8)).mp4")
@@ -289,12 +382,35 @@ final class AppModel {
   }
 
   /// The wall of mornings. An older server has no list: then it's just the latest reply.
+  /// The server sends mornings 60 at a time, newest first: more are older than the last one here.
+  private(set) var hasOlderReplies = false
+  private var loadingOlder = false
+  private static let page = 60
+
   private func loadReplies(token: String, latest: ReplyRef?) async {
     if let data = try? await Api.request("GET", "replies", token: token), let list: ReplyList = try? Api.decode(data) {
-      replies = list.replies
+      // A refresh brings the newest 60; mornings already loaded from further back stay.
+      let kept = list.replies.last.map { oldest in replies.filter { $0.created < oldest.created } } ?? []
+      replies = list.replies + kept
+      if kept.isEmpty { hasOlderReplies = list.replies.count == Self.page }
     } else {
       replies = latest.map { [$0] } ?? []
     }
+  }
+
+  /// The next 60 mornings, when the wall reaches the end of the ones it has.
+  func loadOlderReplies() async {
+    guard hasOlderReplies, !loadingOlder, let token, let oldest = replies.last else { return }
+    loadingOlder = true
+    defer { loadingOlder = false }
+    let before = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(oldest.created)
+    guard let data = try? await Api.request("GET", "replies", token: token, query: ["before": before]),
+      let page: ReplyList = try? Api.decode(data)
+    else { return }
+    let older = page.replies.filter { $0.created < oldest.created }
+    replies += older
+    // Nothing new (a server from before paging sends the newest again): stop asking.
+    hasOlderReplies = !older.isEmpty && page.replies.count == Self.page
   }
 
   /// A reply's first frame, kept in memory and in Caches so a clip is downloaded once.
@@ -386,6 +502,37 @@ final class AppModel {
       guard let real else { return forget() }
       use(real)
       await refresh()
+    }
+
+    /// Debug builds: the alarm set for whoever is signed in, as if it were the morning. Their voice, their sentence or
+    /// dare (a sample sentence when nothing is recorded for you, then the reply has nowhere to go), ringing in 10
+    /// seconds from the app itself (put it in the background or lock the phone), iOS's alarm a minute behind; the real
+    /// alarm is set again on the next refresh.
+    func ringSoon() async {
+      guard let token, let state, await Scheduler.authorize() else { return }
+      let defaults = UserDefaults.standard
+      var sound = defaults.string(forKey: Keys.lastVoice)
+      if let incoming = state.incoming {
+        let name = "voice-\(incoming.id.prefix(8)).caf"
+        let file = Scheduler.sounds.appending(path: name)
+        if !FileManager.default.fileExists(atPath: file.path), let audio = try? await Scheduler.download(alarm: incoming.id, token: token) {
+          try? FileManager.default.createDirectory(at: Scheduler.sounds, withIntermediateDirectories: true)
+          try? audio.write(to: file)
+        }
+        if FileManager.default.fileExists(atPath: file.path) { sound = name }
+        defaults.set(incoming.id, forKey: Keys.lastVoiceAlarm)
+        defaults.set(incoming.fireAt.timeIntervalSince1970, forKey: Keys.lastVoiceAt)
+      }
+      if let sound { defaults.set(sound, forKey: Keys.lastVoice) }
+      let date = Date.now.addingTimeInterval(10)
+      defaults.removeObject(forKey: Keys.gate)  // a mission still coming back would keep this one from being set
+      let incoming = state.incoming
+      await Scheduler.apply(
+        Scheduler.Plan(
+          key: "test:\(Int(Date.now.timeIntervalSince1970))", date: date, sound: sound,
+          alarmID: incoming.flatMap { UUID(uuidString: $0.id) } ?? UUID(),
+          say: incoming?.say ?? "Good morning sunshine ☀️", dare: incoming?.dare == true))
+      reloadLocal()
     }
 
     private func use(_ new: String) {

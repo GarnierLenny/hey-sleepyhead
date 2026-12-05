@@ -52,6 +52,9 @@ final class ReplyCamera: NSObject {
         if let connection = output.connection(with: .video) {
           connection.videoRotationAngle = 90
           connection.isVideoMirrored = true
+          if output.availableVideoCodecTypes.contains(.hevc) {
+            output.setOutputSettings([AVVideoCodecKey: AVVideoCodecType.hevc], for: connection)
+          }
         }
         session.commitConfiguration()
         configured = true
@@ -61,6 +64,15 @@ final class ReplyCamera: NSObject {
         phase = .failed(error.localizedDescription)
       }
     #endif
+  }
+
+  /// A mission's alarm: their voice on a loop until the filming ends (stop, or the time limit).
+  func ring(_ voice: URL?) {
+    guard let voice, player?.isPlaying != true else { return }
+    player = try? AVAudioPlayer(contentsOf: voice)
+    player?.numberOfLoops = -1
+    player?.volume = 1
+    player?.play()
   }
 
   func record(playing voice: URL?, limit: Double = maxSeconds) {
@@ -105,18 +117,16 @@ final class ReplyCamera: NSObject {
     session.stopRunning()
   }
 
-  /// An .mp4 under the server's 10 MB: 720p first, then smaller if that's still too big. With `captions`, what
-  /// was typed is drawn into the picture.
-  static func export(_ movie: URL, captions: Captions? = nil) async throws -> URL {
+  /// An .mp4 under the server's 10 MB: the clip as filmed, just rewrapped (no re-encoding, near instant), then
+  /// re-encoded at 720p and smaller only if it's still too big.
+  static func export(_ movie: URL) async throws -> URL {
     let asset = AVURLAsset(url: movie)
-    let composition = try await captions?.composition(for: asset)
     // A long clip never fits at 720p: don't spend the seconds finding that out.
     let long = ((try? await asset.load(.duration).seconds) ?? 0) > 12
     let presets = [AVAssetExportPreset1280x720, AVAssetExportPreset960x540, AVAssetExportPresetMediumQuality]
-    for preset in long ? Array(presets.dropFirst()) : presets {
+    for preset in [AVAssetExportPresetPassthrough] + (long ? Array(presets.dropFirst()) : presets) {
       let out = URL.temporaryDirectory.appending(path: "reply-\(UUID().uuidString.prefix(8)).mp4")
       guard let export = AVAssetExportSession(asset: asset, presetName: preset) else { continue }
-      if let composition { export.videoComposition = composition }
       try await export.export(to: out, as: .mp4)
       let size = (try? out.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? .max
       if size < 9_500_000 { return out }

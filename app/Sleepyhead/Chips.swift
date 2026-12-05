@@ -159,11 +159,11 @@ struct Chip<Label: View>: View {
 /// Them, as a chip: their face and first name.
 struct FaceChip: View {
   let name: String
-  var image: UIImage?
+  var face: Face?
 
   var body: some View {
     Chip {
-      Avatar(name: name, image: image, size: 34)
+      Avatar(name: name, face: face, size: 34)
       Text(name)
     }
     .padding(.leading, -8)  // the face sits close to the chip's edge
@@ -189,16 +189,15 @@ struct CountdownChip: View {
   }
 }
 
-/// A voice, as a chip: play, and how long it is. While it plays, the play sign turns into a moving waveform.
+/// A voice, as a chip: play, and how long it is. While it plays, the play sign turns into stop.
 struct VoiceChip: View {
   var duration: TimeInterval?
   var playing = false
 
   var body: some View {
     Chip {
-      Image(systemName: playing ? "waveform" : "play.fill")
+      Image(systemName: playing ? "stop.fill" : "play.fill")  // playing: stop, so a second tap clearly stops it
         .font(.system(size: 22, weight: .bold))
-        .symbolEffect(.variableColor.iterative.dimInactiveLayers, isActive: playing)
         .contentTransition(.symbolEffect(.replace))
         .frame(width: 24)
       Text("your voice")

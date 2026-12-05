@@ -1,4 +1,5 @@
 import AVFoundation
+import PhotosUI
 import SwiftUI
 
 // The first run, in the order of the journey: name, (code), wake time, alarms, invite, the wait.
@@ -61,7 +62,7 @@ struct Lead: View {
 /// The wake-up time isn't asked here: it's the first card on Home, and nothing rings until it's set.
 struct OnboardingView: View {
   let model: AppModel
-  enum Step: Hashable { case name, permissions, code }
+  enum Step: Hashable { case name, face, permissions, code }
   @State private var path: [Step] = []
   @State private var name = ""
 
@@ -75,7 +76,12 @@ struct OnboardingView: View {
       welcome
         .navigationDestination(for: Step.self) { step in
           switch step {
-          case .name: NameStep(name: $name) { path.append(.permissions) }
+          case .name: NameStep(name: $name) { path.append(.face) }
+          case .face:
+            FaceStep(name: entered, step: 2) { face in
+              model.pendingFace = face  // sent once the pair exists
+              path.append(.permissions)
+            }
           case .permissions:
             #if DEBUG
               PermissionsStep(model: model) { await model.pair(name: entered, code: nil) } bothSides: { partner in
@@ -166,7 +172,7 @@ struct NameStep: View {
     } footer: {
       Button("Continue", action: next).buttonStyle(PillStyle()).disabled(!ready)
     }
-    .toolbar { ToolbarItem(placement: .principal) { StepBar(step: 1, of: 2) } }
+    .toolbar { ToolbarItem(placement: .principal) { StepBar(step: 1, of: 3) } }
     .task {
       // The screen is still sliding in: asking for the keyboard too early gets ignored.
       try? await Task.sleep(for: .milliseconds(400))
@@ -175,7 +181,210 @@ struct NameStep: View {
   }
 }
 
-// MARK: 2 · Permissions, each with its reason
+// MARK: 2 · Your face
+
+/// Your face, as your person sees it everywhere: a photo, or an emoji on its colour. Skipping keeps your initial.
+struct FaceStep: View {
+  let name: String
+  /// First run: where this step sits in the bar. Nil elsewhere (after joining, or from Settings).
+  var step: Int? = nil
+  /// From Settings: the face you have now, and Save instead of Skip or Continue.
+  var editing = false
+  var current: Face? = nil
+  let done: (Face?) -> Void
+  @State private var face: Face?
+  @State private var library: PhotosPickerItem?
+  @State private var choosing = false
+  @State private var camera = false
+  @State private var more = false
+  /// The face settles into the circle when it lands.
+  @State private var landing = false
+
+  init(name: String, step: Int? = nil, editing: Bool = false, current: Face? = nil, done: @escaping (Face?) -> Void) {
+    self.name = name
+    self.step = step
+    self.editing = editing
+    self.current = current
+    self.done = done
+    _face = State(initialValue: current)
+  }
+
+  private var hasCamera: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
+
+  var body: some View {
+    Screen {
+      Display(editing ? "Your face" : "Add your face", size: 38).padding(.top, 12)
+      Lead("Your person sees it next to your name, every morning.").padding(.top, 12)
+      VStack(spacing: Space.s3) {
+        Button { choosing = true } label: {
+          Avatar(name: name, face: face, size: 152)
+            .overlay(alignment: .bottomTrailing) {
+              if face != nil {
+                Image(systemName: "pencil")
+                  .font(.system(size: 17, weight: .heavy))
+                  .foregroundStyle(Palette.violetText)
+                  .frame(width: 40, height: 40)
+                  .lipped(Circle(), fill: Palette.surface, stroke: Palette.lineControl, lip: Palette.lineControl)
+                  .offset(x: -2, y: -6)
+              }
+            }
+            .scaleEffect(landing ? 0.9 : 1)
+        }
+        .buttonStyle(Pressable())
+        .accessibilityLabel(face == nil ? "Choose a photo" : "Change your face")
+        Text(name).font(.titleText).foregroundStyle(Palette.ink)
+      }
+      .frame(maxWidth: .infinity)
+      .padding(.top, Space.s8)
+      HStack(spacing: Space.s3) {
+        if hasCamera {
+          Button { camera = true } label: { tile("camera.fill", "Take a photo") }.buttonStyle(LipCardStyle())
+        }
+        Button { choosing = true } label: { tile("photo.on.rectangle", "Choose a photo") }.buttonStyle(LipCardStyle())
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.top, Space.s8)
+      Eyebrow("Or be an emoji").padding(.top, Space.s6)
+      HStack(spacing: 0) {
+        ForEach(Face.quick, id: \.self) { emoji in
+          emojiButton(emoji)
+          Spacer(minLength: 0)
+        }
+        Button { more = true } label: {
+          Image(systemName: "plus")
+            .font(.system(size: 17, weight: .heavy))
+            .foregroundStyle(Palette.violetText)
+            .frame(width: 40, height: 40)
+            .lipped(Circle(), fill: Palette.surface, stroke: Palette.lineControl, lip: Palette.lineControl)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("More emojis")
+      }
+      .padding(.top, Space.s3)
+    } footer: {
+      if editing {
+        Button("Save") { done(face) }.buttonStyle(LipButtonStyle()).disabled(face == current)
+      } else if face == nil {
+        Button("Skip for now") { done(nil) }.buttonStyle(LipButtonStyle(kind: .ghost))
+      } else {
+        Button("Continue") { done(face) }.buttonStyle(LipButtonStyle())
+      }
+    }
+    .toolbar {
+      if let step { ToolbarItem(placement: .principal) { StepBar(step: step, of: 3) } }
+    }
+    .photosPicker(isPresented: $choosing, selection: $library, matching: .images)
+    .sheet(isPresented: $camera) {
+      CameraPicker { land(.photo(Face.square($0))) }.ignoresSafeArea()
+    }
+    .sheet(isPresented: $more) {
+      EmojiSheet { emoji in
+        more = false
+        land(.emoji(emoji))
+      }
+    }
+    .onChange(of: library) { _, item in
+      Task {
+        guard let data = try? await item?.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
+        land(.photo(Face.square(image)))
+      }
+    }
+    .sensoryFeedback(.tick, trigger: face)
+  }
+
+  private func land(_ new: Face) {
+    face = new
+    landing = true
+    withAnimation(.settle) { landing = false }
+  }
+
+  private func tile(_ symbol: String, _ title: String) -> some View {
+    VStack(alignment: .leading, spacing: Space.s3) {
+      Image(systemName: symbol)
+        .font(.system(size: 20, weight: .bold))
+        .foregroundStyle(Palette.violetText)
+        .frame(width: 48, height: 48)
+        .background(Palette.violetSoft, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+      Text(title).font(.bodyStrong)
+    }
+    .padding(Space.s4)
+    .frame(maxHeight: .infinity, alignment: .topLeading)
+  }
+
+  private func emojiButton(_ emoji: String) -> some View {
+    let on = face == .emoji(emoji)
+    return Button { land(.emoji(emoji)) } label: {
+      Text(emoji)
+        .font(.system(size: 22))
+        .frame(width: 40, height: 40)
+        .lipped(
+          Circle(), fill: on ? Palette.violetSoft : Palette.surface, stroke: on ? Palette.violet : Palette.lineControl,
+          lip: on ? Palette.violetLip : Palette.lineControl)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(Reaction.name(emoji))
+    .accessibilityAddTraits(on ? .isSelected : [])
+  }
+}
+
+/// Every emoji to be, by family: the ones the reactions use.
+private struct EmojiSheet: View {
+  let pick: (String) -> Void
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: Space.s2) {
+        ForEach(Reaction.sections, id: \.name) { section in
+          Eyebrow(section.name).padding(.top, Space.s4)
+          LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.s2), count: 7), spacing: Space.s2) {
+            ForEach(section.emojis, id: \.self) { emoji in
+              Button { pick(emoji) } label: { Text(emoji).font(.system(size: 30)).frame(width: 44, height: 44) }
+                .buttonStyle(Pressable())
+                .accessibilityLabel(Reaction.name(emoji))
+            }
+          }
+        }
+      }
+      .padding(.horizontal, Space.gutter)
+      .padding(.bottom, Space.s6)
+    }
+    .presentationDetents([.medium, .large])
+    .presentationDragIndicator(.visible)
+    .background(Palette.surface)
+  }
+}
+
+/// The front camera, square: a photo for your face.
+private struct CameraPicker: UIViewControllerRepresentable {
+  let taken: (UIImage) -> Void
+  @Environment(\.dismiss) private var dismiss
+
+  func makeUIViewController(context: Context) -> UIImagePickerController {
+    let picker = UIImagePickerController()
+    picker.sourceType = .camera
+    picker.cameraDevice = .front
+    picker.allowsEditing = true  // iOS's own square crop
+    picker.delegate = context.coordinator
+    return picker
+  }
+
+  func updateUIViewController(_ picker: UIImagePickerController, context: Context) {}
+  func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+  final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+    let parent: CameraPicker
+    init(_ parent: CameraPicker) { self.parent = parent }
+
+    func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+      if let image = (info[.editedImage] ?? info[.originalImage]) as? UIImage { parent.taken(image) }
+      parent.dismiss()
+    }
+
+    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { parent.dismiss() }
+  }
+}
+
+// MARK: 3 · Permissions, each with its reason
 
 struct PermissionsStep: View {
   let model: AppModel
@@ -233,7 +442,7 @@ struct PermissionsStep: View {
           }
       }
     }
-    .toolbar { ToolbarItem(placement: .principal) { StepBar(step: 2, of: 2) } }
+    .toolbar { ToolbarItem(placement: .principal) { StepBar(step: 3, of: 3) } }
     .task { await model.checkPermissions() }
   }
 }
@@ -735,6 +944,7 @@ struct WaitingView: View {
 
   private func playSample() {
     guard let url = Bundle.main.url(forResource: "Sample", withExtension: "caf") else { return }
+    player?.stop()  // one at a time
     try? AVAudioSession.sharedInstance().setCategory(.playback)
     try? AVAudioSession.sharedInstance().setActive(true)
     player = try? AVAudioPlayer(contentsOf: url)

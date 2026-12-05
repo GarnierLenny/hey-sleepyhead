@@ -41,7 +41,8 @@ nonisolated struct Gate: Codable, Equatable {
   var comebacks: [Date]
 
   static let every: TimeInterval = 180
-  static let times = 5
+  /// Every 3 minutes for half an hour: going back to sleep doesn't win.
+  static let times = 10
 
   var until: Date { comebacks.last ?? firstRing }
   /// It has rung and can ring again: the sentence is waiting.
@@ -57,6 +58,9 @@ nonisolated struct Gate: Codable, Equatable {
 
 struct StopAlarmIntent: LiveActivityIntent {
   nonisolated static let title: LocalizedStringResource = "Stop"
+  /// iOS always shows its own alarm screen, and always lets Stop silence a ring. So Stop leads into the app, straight
+  /// onto the sentence to type or the dare (after Face ID), and the ring keeps coming back until it's done.
+  nonisolated static let openAppWhenRun = true
   @Parameter(title: "Alarm ID") var alarmID: String
 
   nonisolated init(alarmID: String) { self.alarmID = alarmID }
@@ -65,7 +69,9 @@ struct StopAlarmIntent: LiveActivityIntent {
   nonisolated func perform() async throws -> some IntentResult {
     if let id = UUID(uuidString: alarmID) { try? AlarmManager.shared.stop(id: id) }
     await Scheduler.afterRing()
-    await AppModel.shared.reloadLocal()  // if the app is on screen, Home now says the alarm is coming back
+    // A mission waiting: open it. None (a backup ring): Home, which says it rang.
+    if let gate = Gate.stored, gate.until > .now { UserDefaults.standard.set(alarmID, forKey: Keys.pendingReply) }
+    await AppModel.shared.openPendingReply()
     return .result()
   }
 }
@@ -184,8 +190,15 @@ enum Scheduler {
     await apply(backupPlan())
   }
 
+  /// While the app rings by itself: iOS's alarm moved to `date`, in case the app is closed before the mission is done.
+  static func safetyNet(at date: Date, sound: String?, say: String?, dare: Bool) async {
+    for alarm in (try? AlarmManager.shared.alarms) ?? [] { try? AlarmManager.shared.cancel(id: alarm.id) }
+    try? await schedule(Plan(key: "safety", date: date, sound: sound, alarmID: UUID(), say: say, dare: dare), comeback: true)
+  }
+
   /// The sentence was typed: the alarm is over for good.
   static func gateDone() async {
+    NightWatch.shared.done()
     UserDefaults.standard.removeObject(forKey: Keys.gate)
     UserDefaults.standard.removeObject(forKey: Keys.scheduledKey)
     for alarm in (try? AlarmManager.shared.alarms) ?? [] { try? AlarmManager.shared.cancel(id: alarm.id) }
@@ -211,6 +224,8 @@ enum Scheduler {
 
   static func apply(_ plan: Plan?) async {
     guard let plan else { return }
+    // The app rings by itself if it's still open in the background (NightWatch); iOS's alarm follows as the safety net.
+    NightWatch.shared.watch(date: plan.key == "none" ? nil : plan.date, sound: plan.sound)
     let manager = AlarmManager.shared
     let current = (try? manager.alarms) ?? []
     if UserDefaults.standard.string(forKey: Keys.scheduledKey) == plan.key, !current.isEmpty { return }
@@ -246,7 +261,7 @@ enum Scheduler {
     let title =
       name.map {
         LocalizedStringResource(
-          String.LocalizationValue(comeback ? "\($0) is still waiting" : dares ? "\($0) dares you" : "\($0) says hey"))
+          String.LocalizationValue(comeback ? "😤 \($0) is still waiting" : dares ? "💃 \($0) dares you" : "⏰ \($0) says hey"))
       }
       ?? "Hey sleepyhead"
     // With a sentence to type (or a dare), the second button opens that screen instead of the reply camera.
@@ -265,7 +280,8 @@ enum Scheduler {
     let attributes = AlarmAttributes<SleepyMetadata>(presentation: AlarmPresentation(alert: alert), tintColor: Palette.ringTint)
     let sound: AlertConfiguration.AlertSound = plan.sound.map { .named($0) } ?? .default
     let configuration = AlarmManager.AlarmConfiguration<SleepyMetadata>.alarm(
-      schedule: .fixed(plan.date),
+      // The first ring waits behind the app's own (NightWatch): it only sounds if the app was closed.
+      schedule: .fixed(comeback ? plan.date : plan.date.addingTimeInterval(NightWatch.safety)),
       attributes: attributes,
       stopIntent: StopAlarmIntent(alarmID: plan.alarmID.uuidString),
       secondaryIntent: ReplyIntent(alarmID: plan.alarmID.uuidString),

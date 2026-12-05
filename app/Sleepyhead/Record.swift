@@ -11,6 +11,8 @@ struct RecordRequest: Identifiable {
   var minute: Int?
   /// Open on their mission (Home's "Their mission" tile).
   var focusSay = false
+  /// Change it: the sound it had, picked again.
+  var sound: AlarmSound?
 }
 
 struct RecordSheet: View {
@@ -19,12 +21,16 @@ struct RecordSheet: View {
   var saved: SavedAlarm?
   var startMinute: Int?
   var focusSay = false
+  /// The sound the alarm being changed had.
+  var startSound: AlarmSound?
 
   /// What will be sent: a new recording, or a saved one.
   private struct Voice: Equatable {
     var url: URL
     var duration: TimeInterval
     var savedOn: Date?
+    /// The clean take, while `url` is a saturated copy of it.
+    var original: URL?
   }
 
   enum Step: Int { case voice, sound, mission, review }
@@ -48,6 +54,16 @@ struct RecordSheet: View {
   @State private var playing: URL?
   @State private var ready = false
   @State private var plusSheet = false
+  /// How long the sound playing lasts, for its ring.
+  @State private var playingLength = 0.0
+  /// A theme chip was tapped: the sound list scrolls to that theme.
+  /// A theme chip's target: the scroll id of its section (sounds or dares).
+  @State private var jumpTo: String?
+  /// How hard your voice is pushed: 0 clean, 1 blown out, named in five levels.
+  @State private var saturation = 0.0
+  /// The clean take as bars, for the card's waveform.
+  @State private var waveBars: [Float] = []
+  private static let saturations = ["Clean", "Warm", "Crunchy", "Fried", "Blown out"]
   /// The last step change went forward: the next step slides in from the trailing edge, Back from the leading one.
   @State private var forward = true
   /// Every pick in the sheet (a sound, a kind of mission, an idea): one tick each.
@@ -107,19 +123,26 @@ struct RecordSheet: View {
           LessonHeader(progress: Double(step.rawValue + 1) / 4) { close() }
             .padding(.horizontal, Space.gutter)
             .padding(.top, Space.s3)
-          ScrollView {
-            // A container around the step: as the scroll view's only child, its transition would be ignored.
-            ZStack(alignment: .topLeading) {
-              VStack(alignment: .leading, spacing: 0) { stepBody(morning) }
-                .padding(.horizontal, Space.gutter)
-                .padding(.bottom, Space.s6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .id(step)
-                .transition(stepSlide)
+          ScrollViewReader { scroller in
+            ScrollView {
+              // A container around the step: as the scroll view's only child, its transition would be ignored.
+              ZStack(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: 0) { stepBody(morning) }
+                  .padding(.horizontal, Space.gutter)
+                  .padding(.bottom, Space.s6)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .id(step)
+                  .transition(stepSlide)
+              }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: jumpTo) { _, id in
+              guard let id else { return }
+              withAnimation(.move) { scroller.scrollTo(id, anchor: .top) }
+              jumpTo = nil
             }
           }
-          .scrollBounceBehavior(.basedOnSize)
-          .scrollDismissesKeyboard(.interactively)
           footer
             .padding(.horizontal, Space.gutter)
             .padding(.top, Space.s3)
@@ -153,6 +176,7 @@ struct RecordSheet: View {
       let high = max(low, morning.window.end)
       minute = Double(startMinute.map { min(max($0, low), high) } ?? Int.random(in: low...high))
     }
+    if sound == nil { sound = startSound }
     if let saved {
       voice = Voice(url: SavedAlarms.shared.url(of: saved), duration: saved.duration, savedOn: saved.created)
       say = saved.say
@@ -162,6 +186,14 @@ struct RecordSheet: View {
       step = .mission
     }
     if !say.isEmpty, !ideas.contains(say) { own = say }
+    #if DEBUG
+      // `-sampleVoice`: the bundled sample stands in for a recording (the simulator has no one to record).
+      if voice == nil, ProcessInfo.processInfo.arguments.contains("-sampleVoice"),
+        let url = Bundle.main.url(forResource: "Sample", withExtension: "caf"), let file = try? AVAudioFile(forReading: url)
+      {
+        voice = Voice(url: url, duration: Double(file.length) / file.processingFormat.sampleRate)
+      }
+    #endif
   }
 
   private func close() {
@@ -176,7 +208,7 @@ struct RecordSheet: View {
     switch step {
     case .voice: voiceStep
     case .sound: soundStep
-    case .mission: missionStep
+    case .mission: missionStep.contentTransition(.identity)  // words swap at once; a crossfade stacks two texts
     case .review: reviewStep(morning)
     }
   }
@@ -213,6 +245,51 @@ struct RecordSheet: View {
     }
   }
 
+  /// Push your voice into distortion, for a morning that sounds like a stadium PA. Smooth, no notches: the level's
+  /// name changes (with a tick) as you cross into it, the bars above square up as you drag, letting go plays it.
+  private var saturationControl: some View {
+    let stop = Int((saturation * 4).rounded())
+    return VStack(alignment: .leading, spacing: Space.s2) {
+      HStack(alignment: .firstTextBaseline) {
+        Eyebrow("Saturation")
+        Spacer()
+        Text(Self.saturations[stop])
+          .font(.bodyStrong)
+          .foregroundStyle(stop >= 3 ? Palette.alarmText : Palette.violetText)
+          .contentTransition(.numericText())
+      }
+      Slider(value: $saturation, in: 0...1) { editing in
+        if !editing { saturate() }
+      }
+      .tint(stop >= 3 ? Palette.alarm : Palette.violet)
+      .accessibilityValue(Self.saturations[stop])
+    }
+    .animation(.quick, value: stop)
+    .sensoryFeedback(.tick, trigger: stop)
+  }
+
+  /// A saturated copy of the clean take becomes the voice (or the clean take again at 0), then plays.
+  private func saturate() {
+    guard var new = voice else { return }
+    let clean = new.original ?? new.url
+    player?.stop()
+    playing = nil
+    if saturation < 0.02 {
+      new.url = clean
+      new.original = nil
+    } else {
+      do {
+        new.url = try AlarmSound.saturate(clean, amount: saturation)
+        new.original = clean
+      } catch {
+        problem = error.localizedDescription
+        return
+      }
+    }
+    voice = new
+    play(new.url)
+  }
+
   @ViewBuilder private var voiceCard: some View {
     if recorder.isRecording || (voice == nil && recorder.levels.count > 0 && problem == nil) {
       HStack(spacing: Space.s4) {
@@ -241,27 +318,38 @@ struct RecordSheet: View {
       .padding(Space.s6)
       .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(Palette.alarm, lineWidth: 2))
     } else if let voice {
-      HStack(spacing: Space.s4) {
-        Button { play(voice.url) } label: {
-          Image(systemName: playing == voice.url ? "waveform" : "play.fill")
-            .font(.system(size: 18, weight: .bold))
-            .foregroundStyle(Palette.onViolet)
-            .frame(width: 48, height: 48)
-            .lipped(Circle(), fill: Palette.violet, lip: Palette.violetLip)
+      // One object: your voice, as bars you can hear, and the saturation that changes it right under them.
+      VStack(alignment: .leading, spacing: 0) {
+        HStack(alignment: .firstTextBaseline) {
+          Text(
+            "\(voice.savedOn.map { "Saved \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))" } ?? "Your voice")\(Text(" · \(clock(voice.duration))").foregroundStyle(Palette.inkMuted))"
+          )
+          .font(.bodyStrong)
+          .monospacedDigit()
+          Spacer()
+          Button(voice.savedOn == nil ? "Redo" : "Record new") { startRecording() }.buttonStyle(QuietStyle())
         }
-        .buttonStyle(Pressable())
-        .accessibilityLabel("Listen")
-        VStack(alignment: .leading, spacing: 2) {
-          Text(voice.savedOn.map { "Saved · \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))" } ?? "Your voice")
-            .font(.bodyStrong)
-          Text(clock(voice.duration)).font(.detail).monospacedDigit().foregroundStyle(Palette.inkMuted)
+        HStack(spacing: Space.s4) {
+          Button { play(voice.url) } label: {
+            PlayStop(playing: playing == voice.url, size: 48, ink: Palette.onViolet)
+              .lipped(Circle(), fill: Palette.violet, lip: Palette.violetLip)
+          }
+          .buttonStyle(Pressable())
+          .accessibilityLabel(playing == voice.url ? "Stop" : "Listen")
+          // While it plays, the bars fill from the left: the one progress you need.
+          TimelineView(.animation(paused: playing != voice.url)) { _ in
+            VoiceWave(
+              bars: waveBars, amount: saturation,
+              progress: playing == voice.url ? player.map { $0.currentTime / max($0.duration, 0.01) } : nil)
+          }
         }
-        Spacer(minLength: 0)
-        Button(voice.savedOn == nil ? "Redo" : "Record new") { startRecording() }.buttonStyle(QuietStyle())
+        .padding(.top, Space.s2)
+        Rectangle().fill(Palette.violet.opacity(0.15)).frame(height: 2).padding(.vertical, Space.s4)
+        saturationControl
       }
-      .padding(.vertical, Space.s5)
-      .padding(.horizontal, Space.s6)
+      .padding(Space.s6)
       .background(Palette.violetSoft, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+      .task(id: voice.original ?? voice.url) { waveBars = (try? AlarmSound.bars(voice.original ?? voice.url, count: 32)) ?? [] }
     } else {
       Button {
         startRecording()
@@ -285,60 +373,75 @@ struct RecordSheet: View {
 
   // 2 · Over a sound
 
-  private static let groups: [(AlarmSound.Kind, String)] = [(.classic, "The usual"), (.gentle, "Eases them up"), (.hardcore, "No mercy")]
+  /// What each theme is, under its name.
+  private static func line(_ kind: AlarmSound.Kind) -> String {
+    switch kind {
+    case .classic: "The usual"
+    case .scenes: "Your voice, in character"
+    case .funny: "Wake up laughing"
+    case .animals: "The whole farm"
+    case .engines: "Vroom"
+    case .everyday: "The house wakes you"
+    case .retro: "Insert coin"
+    case .anime: "Opening theme energy"
+    case .sports: "Game day"
+    case .classical: "Grand awakening"
+    case .marching: "Fall in"
+    case .seasonal: "For the holidays"
+    case .world: "Around the world"
+    case .calm: "Eases them up"
+    case .hardcore: "No mercy"
+    }
+  }
 
   @ViewBuilder private var soundStep: some View {
     title(voice == nil ? "It plays on its own, loud. Pick one." : "It plays under your voice. Or pick none.") { Words("Over a sound?") }
+    // The themes, as a row of jumps to each list.
+    ScrollView(.horizontal) {
+      HStack(spacing: Space.s2) {
+        ForEach(AlarmSound.Kind.allCases, id: \.self) { kind in
+          Button(kind.rawValue) { jumpTo = "theme-\(kind.rawValue)" }.buttonStyle(PillChipStyle())
+        }
+      }
+      .padding(.horizontal, Space.gutter)
+      .padding(.bottom, Radius.lip)
+    }
+    .scrollIndicators(.hidden)
+    .padding(.horizontal, -Space.gutter)
+    .padding(.top, Space.s6)
     VStack(alignment: .leading, spacing: Space.s2) {
       if voice != nil { soundRow(nil) }
-      ForEach(Self.groups, id: \.0) { kind, line in
-        HStack(alignment: .firstTextBaseline) {
-          Eyebrow(kind.rawValue)
-          Spacer()
-          if kind != .classic && !model.plus {
-            PlusTag()
-          } else {
-            Text(line).font(.detail).foregroundStyle(Palette.inkMuted)
+      ForEach(AlarmSound.Kind.allCases, id: \.self) { kind in
+        HStack(alignment: .center) {
+          VStack(alignment: .leading, spacing: 2) {
+            Eyebrow(kind.rawValue)
+            Text(Self.line(kind)).font(.detail).foregroundStyle(Palette.inkMuted)
           }
+          Spacer()
+          if kind != .classic && !model.plus { PlusTag() }
         }
-        .padding(.top, Space.s4)
+        .padding(.top, Space.s5)
+        .id("theme-\(kind.rawValue)")  // not the kind itself: the chip row's own ids are the kinds
         ForEach(AlarmSound.allCases.filter { $0.kind == kind }) { soundRow($0) }
       }
     }
-    .padding(.top, Space.s6)
+    .padding(.top, Space.s4)
   }
 
-  /// One sound: pick it with the row, hear it first with its own ▶. A Plus one has a yellow lock instead.
-  @ViewBuilder private func soundRow(_ option: AlarmSound?) -> some View {
-    if let option, locked(option) {
-      Button {
-        plusSheet = true
-      } label: {
-        HStack(spacing: Space.s3) {
-          Text(option.emoji)
-            .font(.system(size: 20))
-            .frame(width: 36, height: 36)
-            .background(Palette.surfaceSunken, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
-          Text(option.name).font(.bodyText).foregroundStyle(Palette.inkMuted)
-          Spacer(minLength: 0)
-          PlusLock()
-        }
-        .padding(.leading, Space.s4)
-        .padding(.trailing, Space.s3)
-        .padding(.vertical, Space.s2)
-      }
-      .buttonStyle(LipCardStyle())
-      .accessibilityLabel("\(option.name), Plus")
-    } else {
-      unlockedSoundRow(option)
-    }
-  }
-
-  private func unlockedSoundRow(_ option: AlarmSound?) -> some View {
+  /// One sound: pick it with the row, hear it first with its own ▶. A Plus one can be heard too (finding a sound you
+  /// love is what sells Plus); picking it opens Plus.
+  private func soundRow(_ option: AlarmSound?) -> some View {
     let picked = sound == option
+    let plus = locked(option)
     return HStack(spacing: Space.s3) {
       Button {
-        pick(option)
+        if plus {
+          player?.stop()
+          playing = nil
+          plusSheet = true
+        } else {
+          pick(option)
+        }
       } label: {
         HStack(spacing: Space.s3) {
           if let option {
@@ -346,25 +449,24 @@ struct RecordSheet: View {
               .font(.system(size: 20))
               .frame(width: 36, height: 36)
               .background(Palette.surfaceSunken, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+              .overlay(alignment: .topTrailing) { if plus { PlusLock(size: 20).offset(x: 6, y: -6) } }
           }
-          Text(option?.name ?? "None").font(picked ? .bodyStrong : .bodyText).foregroundStyle(Palette.ink)
+          Text(option?.name ?? "None").font(picked ? .bodyStrong : .bodyText).foregroundStyle(plus ? Palette.inkMuted : Palette.ink)
           Spacer(minLength: 0)
         }
         .frame(minHeight: 40)
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
+      .accessibilityLabel(plus ? "\(option?.name ?? ""), Plus" : option?.name ?? "None")
       .accessibilityAddTraits(picked ? .isSelected : [])
       if let option, let url = option.url {
         Button { play(url) } label: {
-          Image(systemName: playing == url ? "waveform" : "play.fill")
-            .font(.system(size: 13, weight: .bold))
-            .foregroundStyle(Palette.violetText)
-            .frame(width: 36, height: 36)
+          PlayStop(playing: playing == url, length: playingLength)
             .lipped(Circle(), fill: Palette.surface, stroke: Palette.lineControl, lip: Palette.lineControl)
         }
         .buttonStyle(Pressable())
-        .accessibilityLabel("Hear \(option.name)")
+        .accessibilityLabel(playing == url ? "Stop \(option.name)" : "Hear \(option.name)")
       }
     }
     .padding(.leading, Space.s4)
@@ -388,9 +490,9 @@ struct RecordSheet: View {
   private var ownPicked: Bool { ownFocused || (!say.isEmpty && say == own && !ideas.contains(say)) }
 
   @ViewBuilder private var missionStep: some View {
-    title(dare ? "8 seconds on camera, your voice playing. You get the clip." : "Until they do, it rings every 3 minutes.") {
+    title(dare ? "8 seconds on camera. You get the clip." : "Until they do, it rings every 3 minutes.") {
       Words("How does")
-      FaceChip(name: name, image: model.replyThumbnail)
+      FaceChip(name: name, face: model.partnerFace)
       Words("stop it?")
     }
     HStack(spacing: Space.s3) {
@@ -398,28 +500,13 @@ struct RecordSheet: View {
       if dareLocked {
         lockedDareCard
       } else {
-        kindCard("💃", "Do a dare", picked: dare) { setDare(true) }
+        kindCard("💃", "Do a dare", picked: dare, note: model.plus ? nil : "1 free this week") { setDare(true) }
       }
     }
     .fixedSize(horizontal: false, vertical: true)  // both cards as tall as the taller one
     .padding(.top, Space.s6)
-    Eyebrow(dare ? "Pick a dare" : "Pick one").padding(.top, Space.s8)
-    VStack(spacing: Space.s2) {
-      ForEach(ideas, id: \.self) { idea in
-        Button {
-          ownFocused = false
-          say = say == idea ? "" : idea
-          picks += 1
-        } label: {
-          Text(idea).font(say == idea ? .bodyStrong : .bodyText).padding(.horizontal, Space.s4).frame(minHeight: 52, alignment: .leading)
-        }
-        .buttonStyle(LipCardStyle(picked: say == idea))
-        .accessibilityAddTraits(say == idea ? .isSelected : [])
-      }
-    }
-    .padding(.top, Space.s3)
     HStack(spacing: Space.s2) {
-      TextField(dare ? "Or write your own dare" : "Or write your own", text: $own)
+      TextField(dare ? "Write your own dare" : "Write your own", text: $own)
         .focused($ownFocused)
         .submitLabel(.done)
         .accessibilityLabel(dare ? "Your own dare for \(name) to do" : "Your own sentence for \(name) to type")
@@ -433,15 +520,74 @@ struct RecordSheet: View {
       }
     }
     .field(focused: ownPicked)
-    .padding(.top, Space.s3)
-    if !dare { Text("Emojis must be the exact ones.").font(.detail).foregroundStyle(Palette.inkMuted).padding(.top, Space.s2) }
+    .padding(.top, Space.s6)
+    Text(dare ? "Something they can do in 8 seconds." : "Emojis must be the exact ones.")
+      .font(.detail)
+      .foregroundStyle(Palette.inkMuted)
+      .padding(.top, Space.s2)
+    // The ready-made ones swap at once: two lists crossfading would stack their words.
+    Group {
+      if dare {
+        dareFamilies
+      } else {
+        Eyebrow("Or pick one").padding(.top, Space.s8)
+        VStack(spacing: Space.s2) { ForEach(ideas, id: \.self) { ideaRow($0) } }.padding(.top, Space.s3)
+      }
+    }
+    .transition(.identity)
   }
 
-  private func kindCard(_ emoji: String, _ title: String, picked: Bool, action: @escaping () -> Void) -> some View {
+  /// The dares by family, like the sounds: a row of jumps, then each family under its name.
+  @ViewBuilder private var dareFamilies: some View {
+    Eyebrow("Or pick a dare").padding(.top, Space.s8)
+    ScrollView(.horizontal) {
+      HStack(spacing: Space.s2) {
+        ForEach(Sentence.dareFamilies, id: \.name) { family in
+          Button(family.name) { jumpTo = "dares-\(family.name)" }.buttonStyle(PillChipStyle())
+        }
+      }
+      .padding(.horizontal, Space.gutter)
+      .padding(.bottom, Radius.lip)
+    }
+    .scrollIndicators(.hidden)
+    .padding(.horizontal, -Space.gutter)
+    .padding(.top, Space.s3)
+    VStack(alignment: .leading, spacing: Space.s2) {
+      ForEach(Sentence.dareFamilies, id: \.name) { family in
+        VStack(alignment: .leading, spacing: 2) {
+          Eyebrow(family.name)
+          Text(family.line).font(.detail).foregroundStyle(Palette.inkMuted)
+        }
+        .padding(.top, Space.s5)
+        .id("dares-\(family.name)")
+        ForEach(family.dares, id: \.self) { ideaRow($0) }
+      }
+    }
+  }
+
+  /// One ready-made sentence or dare: tap to pick it, again to let it go.
+  private func ideaRow(_ idea: String) -> some View {
+    Button {
+      ownFocused = false
+      say = say == idea ? "" : idea
+      picks += 1
+    } label: {
+      Text(idea).font(say == idea ? .bodyStrong : .bodyText).padding(.horizontal, Space.s4).frame(minHeight: 52, alignment: .leading)
+    }
+    .buttonStyle(LipCardStyle(picked: say == idea))
+    .accessibilityAddTraits(say == idea ? .isSelected : [])
+  }
+
+  /// A kind of mission; `note` is a second, quiet line under its name (a free user's weekly dare).
+  private func kindCard(_ emoji: String, _ title: String, picked: Bool, note: String? = nil, action: @escaping () -> Void) -> some View {
     Button(action: action) {
       VStack(alignment: .leading, spacing: Space.s2) {
         Text(emoji).font(.system(size: 30))
-        Text(title).font(.bodyStrong)
+        VStack(alignment: .leading, spacing: 0) {
+          Text(title).font(.bodyStrong)
+          // Its own weight: a picked card makes its words heavy, the note stays quiet.
+          if let note { Text(note).font(.detail).fontWeight(.semibold).foregroundStyle(Palette.inkMuted) }
+        }
       }
       .padding(Space.s4)
       .frame(maxHeight: .infinity, alignment: .top)
@@ -459,7 +605,7 @@ struct RecordSheet: View {
         Text("💃").font(.system(size: 30)).opacity(0.5)
         VStack(alignment: .leading, spacing: 0) {
           Text("Do a dare").font(.bodyStrong).foregroundStyle(Palette.inkMuted)
-          Text("Next free one Monday").font(.detail).foregroundStyle(Palette.inkMuted)
+          Text("Free again \(DareWeek.back())").font(.detail).foregroundStyle(Palette.inkMuted)
         }
       }
       .padding(Space.s4)
@@ -467,16 +613,19 @@ struct RecordSheet: View {
     }
     .buttonStyle(LipCardStyle())
     .overlay(alignment: .topTrailing) { PlusLock(size: 32).offset(x: 10, y: -10) }
-    .accessibilityLabel("Do a dare, Plus. Next free one Monday.")
+    .accessibilityLabel("Do a dare, Plus. Free again \(DareWeek.back()).")
   }
 
   private func setDare(_ value: Bool) {
     guard dare != value else { return }
     picks += 1
-    // Another kind of mission: a sentence doesn't carry over as a dare, or the other way round.
-    dare = value
-    say = ""
-    own = ""
+    // Another kind of mission: a sentence doesn't carry over as a dare, or the other way round. One move for the
+    // whole page (the lead gains or loses a line), so nothing below jumps.
+    withAnimation(Motion.moves ? .move : nil) {
+      dare = value
+      say = ""
+      own = ""
+    }
   }
 
   // 4 · What they get
@@ -585,6 +734,7 @@ struct RecordSheet: View {
   // MARK: Actions
 
   private func startRecording() {
+    saturation = 0
     player?.stop()
     problem = nil
     micDenied = false
@@ -608,12 +758,14 @@ struct RecordSheet: View {
       playing = nil
       return
     }
+    player?.stop()  // one sound at a time: a new one, from a row or its ▶, silences the last
     try? AVAudioSession.sharedInstance().setCategory(.playback)
     try? AVAudioSession.sharedInstance().setActive(true)
     player = try? AVAudioPlayer(contentsOf: url)
     player?.play()
     playing = url
     let length = player?.duration ?? 0
+    playingLength = length
     Task {
       try? await Task.sleep(for: .seconds(length + 0.1))
       if playing == url { playing = nil }
@@ -733,7 +885,7 @@ struct SavedView: View {
       VStack(alignment: .leading, spacing: 0) {
         HomeSentence {
           Words("Send")
-          FaceChip(name: partner.name, image: model.replyThumbnail)
+          FaceChip(name: partner.name, face: model.partnerFace)
           Words("a saved one")
         }
         .padding(.top, Space.s6)
@@ -788,14 +940,11 @@ struct SavedView: View {
           PlusLock(size: 44)
         } else {
           Button { play(alarm) } label: {
-            Image(systemName: playing == alarm.id ? "waveform" : "play.fill")
-              .font(.system(size: 15, weight: .bold))
-              .foregroundStyle(Palette.violetText)
-              .frame(width: 44, height: 44)
+            PlayStop(playing: playing == alarm.id, length: alarm.duration, size: 44)
               .lipped(Circle(), fill: Palette.surface, stroke: Palette.lineControl, lip: Palette.lineControl)
           }
           .buttonStyle(Pressable())
-          .accessibilityLabel("Listen")
+          .accessibilityLabel(playing == alarm.id ? "Stop" : "Listen")
         }
         VStack(alignment: .leading, spacing: 2) {
           if alarm.say.isEmpty {
@@ -829,11 +978,17 @@ struct SavedView: View {
       playing = nil
       return
     }
+    player?.stop()  // one at a time
     try? AVAudioSession.sharedInstance().setCategory(.playback)
     try? AVAudioSession.sharedInstance().setActive(true)
     player = try? AVAudioPlayer(contentsOf: SavedAlarms.shared.url(of: alarm))
     player?.play()
     playing = alarm.id
+    let length = alarm.duration
+    Task {
+      try? await Task.sleep(for: .seconds(length + 0.1))
+      if playing == alarm.id { playing = nil }
+    }
   }
 }
 
@@ -847,6 +1002,10 @@ enum DareWeek {
   }
   static var used: Bool { UserDefaults.standard.string(forKey: key) == week(of: .now) }
   static func use() { UserDefaults.standard.set(week(of: .now), forKey: key) }
+  /// When a used one comes back: a new week starts on Monday, so on Sunday that's tomorrow.
+  static func back(on date: Date = .now, calendar: Calendar = Calendar(identifier: .iso8601)) -> String {
+    calendar.component(.weekday, from: date) == 1 ? "tomorrow" : "Monday"  // weekday 1 is Sunday
+  }
 
   static func check() {
     var cal = Calendar(identifier: .iso8601)
@@ -854,5 +1013,35 @@ enum DareWeek {
     let day = { (d: Int) in cal.date(from: DateComponents(year: 2026, month: 12, day: d, hour: 9))! }  // 7 Dec 2026 is a Monday
     assert(week(of: day(7), calendar: cal) == week(of: day(13), calendar: cal))  // Monday and Sunday: one week
     assert(week(of: day(13), calendar: cal) != week(of: day(14), calendar: cal))  // a new week on Monday
+    assert(back(on: day(13), calendar: cal) == "tomorrow")  // Sunday
+    assert(back(on: day(12), calendar: cal) == "Monday" && back(on: day(7), calendar: cal) == "Monday")  // Saturday, Monday
+  }
+}
+
+/// Your take as bars: saturation squares them up as you drag (the same curve as the sound), the tops that hit the
+/// ceiling turn red from Fried on, and playback fills them from the left.
+private struct VoiceWave: View {
+  let bars: [Float]
+  let amount: Double
+  /// How far it has played, 0 to 1; nil when it isn't playing.
+  let progress: Double?
+
+  var body: some View {
+    let hot = amount >= 0.625  // Fried and up
+    HStack(alignment: .center, spacing: 3) {
+      ForEach(bars.indices, id: \.self) { i in
+        let level = AlarmSound.driven(bars[i], amount: Float(amount))
+        let played = progress.map { Double(i) / Double(bars.count) < $0 } ?? true
+        Capsule()
+          .fill(hot && level > 0.92 ? Palette.alarm : Palette.violet)
+          .opacity(played ? 1 : 0.35)
+          .frame(height: max(4, CGFloat(level) * 56))
+          .frame(maxWidth: .infinity)
+      }
+    }
+    .frame(height: 56)
+    .animation(Motion.moves ? .move : nil, value: amount)
+    .animation(.quick, value: hot)
+    .accessibilityHidden(true)
   }
 }
