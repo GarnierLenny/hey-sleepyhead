@@ -76,6 +76,16 @@ const scheduleOf = (m: Member): (Window | null)[] =>
 
 const ymdIn = (tz: string, d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d);
 
+/** "today", "tomorrow" or the weekday ("Monday"), for that date in `tz`. */
+function dayWord(tz: string, d: Date) {
+  if (ymdIn(tz, d) === ymdIn(tz, new Date())) return "today";
+  if (ymdIn(tz, d) === ymdIn(tz, new Date(Date.now() + 86_400_000))) return "tomorrow";
+  return new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long" }).format(d);
+}
+const clock = (minute: number) => `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, "0")}`;
+/** "tomorrow", or "on Monday". */
+const onDay = (tz: string, d: Date) => { const w = dayWord(tz, d); return w === "today" || w === "tomorrow" ? w : `on ${w}`; };
+
 /** That morning's window: a one-off for its date, else the weekday's. Null: nothing rings. */
 function windowOn(m: Member, d: Date): Window | null {
   const date = ymdIn(m.tz, d);
@@ -243,20 +253,27 @@ const putMe = authed("update", async (req, me) => {
 });
 
 /** The alarm set for me follows my time: moved (with a new id, so phones set it again), or gone on a morning now off.
- *  A move into the past (changed during that very morning) leaves it where it was. */
+ *  A move into the past (changed during that very morning) leaves it where it was. Whoever recorded it is told, quietly. */
 async function followMyTime(memberId: string) {
   const [me] = (await sql`select * from members where id = ${memberId}`) as unknown as Member[];
-  const [pending] = await sql`select id, fire_at from alarms where to_member = ${memberId} and fire_at > now() + interval '1 minute'`;
+  const [pending] = await sql`select id, fire_at, from_member from alarms
+    where to_member = ${memberId} and fire_at > now() + interval '1 minute'`;
   if (!me || !pending) return;
   const fire = new Date(pending.fire_at);
   const day = windowOn(me, fire);
+  const tell = async (note: { title: string; body: string }) => {
+    const [to] = await sql`select push_token, push_env from members where id = ${pending.from_member}`;
+    await push(to?.push_token ?? null, to?.push_env ?? null, { ...note, quiet: true }, { kind: "alarm" });
+  };
   if (!day) {
     await sql`delete from alarms where id = ${pending.id}`;
+    await tell({ title: `😴 ${me.name} is sleeping in ${onDay(me.tz, fire)}`, body: "Your alarm for them is off" });
     return;
   }
   const moved = new Date(+fire + (day.end - minuteIn(me.tz, fire)) * 60_000);
   if (+moved !== +fire && +moved > Date.now() + 60_000) {
     await sql`update alarms set id = ${randomUUID()}, fire_at = ${moved} where id = ${pending.id}`;
+    await tell({ title: `⏰ ${me.name} moved ${dayWord(me.tz, fire)} to ${clock(day.end)}`, body: "Your alarm moves with it 🤫" });
   }
 }
 
@@ -366,13 +383,8 @@ const ping = authed("ping", async (req, me) => {
   // One ping a morning (by its date: moving its time doesn't make room for another).
   if (me.pinged_for && ymdIn(me.tz, new Date(me.pinged_for)) === ymdIn(me.tz, at)) return json({ code: "already_pinged" }, 409);
   const [first] = await sql`update members set pinged_at = now(), pinged_for = ${at} where id = ${me.id} returning pinged_at as "pingedAt"`;
-  const time = `${Math.floor(day.end / 60)}:${String(day.end % 60).padStart(2, "0")}`;
-  const ymd = (d: Date) => ymdIn(me.tz, d);
-  const when = ymd(at) === ymd(new Date()) ? "today"
-    : ymd(at) === ymd(new Date(Date.now() + 86_400_000)) ? "tomorrow"
-    : `on ${new Intl.DateTimeFormat("en-US", { timeZone: me.tz, weekday: "long" }).format(at)}`;
   await push(partner.push_token, partner.push_env,
-    { title: `👋 ${me.name} is waiting for their alarm`, body: `They wake at ${time} ${when}. Your voice, 30 seconds 🎙️🤫` },
+    { title: `👋 ${me.name} is waiting for their alarm`, body: `They wake at ${clock(day.end)} ${onDay(me.tz, at)}. Your voice, 30 seconds 🎙️🤫` },
     { kind: "ping" });
   return json(first);
 });
